@@ -22,6 +22,12 @@ from thenos.ais.hydrogen import (
     HydrogenbrainAI,
 )
 from thenos.ais.interface import PlayerAI
+from thenos.ais.iridium import (
+    Iridium,
+    IridiumAI,
+    IridiumBrain,
+    IridiumbrainAI,
+)
 from thenos.ais.osmium import (
     Osmium,
     OsmiumAI,
@@ -48,6 +54,10 @@ __all__ = [
     "HydrogenAI",
     "HydrogenBrain",
     "HydrogenbrainAI",
+    "Iridium",
+    "IridiumAI",
+    "IridiumBrain",
+    "IridiumbrainAI",
     "Osmium",
     "OsmiumAI",
     "OsmiumBrain",

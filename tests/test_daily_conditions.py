@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from thenos.ais import OsmiumAI, RandomAI
+from thenos.ais import IridiumAI, OsmiumAI, RandomAI
 from thenos.cards.base import CardDefinition, CardInstance
 from thenos.cards.catalog import CARD_REGISTRY, create_default_deck, make_card
 from thenos.daily_conditions import DAILY_CONDITIONS
@@ -159,7 +159,10 @@ class DailyConditionTests(unittest.TestCase):
     def test_cli_flag_reaches_every_mode_and_defaults_off(self):
         from thenos.__main__ import main
         import sys
-        modes = {"": "simulate_four_osmium", "--four-random": "simulate_games",
+        modes = {"": "simulate_four_iridium", "--four-random": "simulate_games",
+                 "--four-iridium": "simulate_four_iridium",
+                 "--iridium-vs-planner": "simulate_iridium_vs_planner",
+                 "--two-iridium-two-osmium": "simulate_two_iridium_two_osmium",
                  "--four-osmium": "simulate_four_osmium",
                  "--osmium-vs-planner": "simulate_osmium_vs_planner",
                  "--two-osmium-two-hydrogen": "simulate_two_osmium_two_hydrogen",
@@ -201,7 +204,7 @@ class DailyConditionTests(unittest.TestCase):
     def test_all_policies_accept_new_decisions(self):
         game = game_with("Normal day")
         game.players[0].hand = [make_card("waterski")]
-        for cls in (RandomAI, OsmiumAI):
+        for cls in (RandomAI, IridiumAI, OsmiumAI):
             with self.subTest(policy=cls.__name__):
                 ai = cls(random.Random(0))
                 self.assertIn(ai.choose_tag(game, 0, ("Food", "Relax")), ("Food", "Relax"))

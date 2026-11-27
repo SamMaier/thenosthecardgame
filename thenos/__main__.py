@@ -22,14 +22,17 @@ from thenos.simulation import (
     simulate_four_carbon,
     simulate_four_galaxybrain,
     simulate_four_hydrogen,
+    simulate_four_iridium,
     simulate_four_osmium,
     simulate_galaxybrain_vs_planner,
     simulate_games,
     simulate_greedy_vs_random,
     simulate_hydrogen_vs_planner,
+    simulate_iridium_vs_planner,
     simulate_osmium_vs_planner,
     simulate_planner_vs_greedy,
     simulate_two_hydrogen_two_carbon,
+    simulate_two_iridium_two_osmium,
     simulate_two_osmium_two_hydrogen,
     write_report_csv,
 )
@@ -60,15 +63,15 @@ def _code_revision() -> str:
 
 
 DEFAULT_RESULTS_DIR = Path("results")
-_FOUR_OSMIUM_RUN_RE = re.compile(
-    r"^four-osmium-(\d+)-(-?\d+)(?:\.(?:daily_conditions|characters))?\.csv$"
+_FOUR_IRIDIUM_RUN_RE = re.compile(
+    r"^four-iridium-(\d+)-(-?\d+)(?:\.(?:daily_conditions|characters))?\.csv$"
 )
-_FOUR_OSMIUM_LEGACY_SEED_RE = re.compile(
-    r"^four-osmium-(?:.*-)?seed-(-?\d+)(?:\.(?:daily_conditions|characters))?\.csv$"
+_FOUR_IRIDIUM_LEGACY_SEED_RE = re.compile(
+    r"^four-iridium-(?:.*-)?seed-(-?\d+)(?:\.(?:daily_conditions|characters))?\.csv$"
 )
 
 
-def _next_default_osmium_run(
+def _next_default_iridium_run(
     results_dir: Path | None = None,
     today: date | None = None,
 ) -> tuple[int, Path]:
@@ -86,12 +89,12 @@ def _next_default_osmium_run(
         for entry in directory.iterdir():
             if not entry.is_file():
                 continue
-            match = _FOUR_OSMIUM_RUN_RE.match(entry.name)
+            match = _FOUR_IRIDIUM_RUN_RE.match(entry.name)
             if match is not None:
                 max_run_number = max(max_run_number, int(match.group(1)))
                 used_seeds.add(int(match.group(2)))
                 continue
-            legacy_match = _FOUR_OSMIUM_LEGACY_SEED_RE.match(entry.name)
+            legacy_match = _FOUR_IRIDIUM_LEGACY_SEED_RE.match(entry.name)
             if legacy_match is not None:
                 used_seeds.add(int(legacy_match.group(1)))
 
@@ -99,10 +102,10 @@ def _next_default_osmium_run(
     seed = base_seed
     while (
         seed in used_seeds
-        or (directory / f"four-osmium-{run_number}-{seed}.csv").exists()
+        or (directory / f"four-iridium-{run_number}-{seed}.csv").exists()
     ):
         seed += 1
-    return seed, directory / f"four-osmium-{run_number}-{seed}.csv"
+    return seed, directory / f"four-iridium-{run_number}-{seed}.csv"
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -173,6 +176,29 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="run a seat-rotated two-Hydrogen, two-Carbon card-data batch",
     )
     parser.add_argument(
+        "--iridium-vs-planner",
+        "--iridiumbrain-vs-planner",
+        dest="iridium_vs_planner",
+        action="store_true",
+        help="seat-balance one Iridium AI against three Planner AIs",
+    )
+    parser.add_argument(
+        "--four-iridium",
+        "--four-iridiumbrain",
+        "--4-iridium",
+        dest="four_iridium",
+        action="store_true",
+        help="run the standard seat-rotated four-Iridium card-data batch (default)",
+    )
+    parser.add_argument(
+        "--two-iridium-two-osmium",
+        "--two-iridiumbrain-two-osmiumbrain",
+        "--2-iridium-2-osmium",
+        dest="two_iridium_two_osmium",
+        action="store_true",
+        help="run a seat-rotated two-Iridium, two-Osmium matchup batch",
+    )
+    parser.add_argument(
         "--osmium-vs-planner",
         "--osmiumbrain-vs-planner",
         dest="osmium_vs_planner",
@@ -185,7 +211,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--4-osmium",
         dest="four_osmium",
         action="store_true",
-        help="run the standard seat-rotated four-Osmium card-data batch (default)",
+        help="run a seat-rotated four-Osmium card-data batch",
     )
     parser.add_argument(
         "--two-osmium-two-hydrogen",
@@ -253,6 +279,9 @@ def main(argv: Sequence[str] | None = None) -> None:
             args.hydrogen_vs_planner,
             args.four_hydrogen,
             args.two_hydrogen_two_carbon,
+            args.iridium_vs_planner,
+            args.four_iridium,
+            args.two_iridium_two_osmium,
             args.osmium_vs_planner,
             args.four_osmium,
             args.two_osmium_two_hydrogen,
@@ -267,9 +296,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     if matchup_modes > 1:
         parser.error("choose only one matchup mode")
     if matchup_modes == 0:
-        args.four_osmium = True
+        args.four_iridium = True
     if no_args:
-        args.seed, args.output = _next_default_osmium_run()
+        args.seed, args.output = _next_default_iridium_run()
     if args.four_carbon and args.output is None:
         parser.error(
             "--four-carbon requires --output so card stats are preserved"
@@ -281,6 +310,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.two_hydrogen_two_carbon and args.output is None:
         parser.error(
             "--two-hydrogen-two-carbon requires --output so card stats are preserved"
+        )
+    if args.four_iridium and args.output is None:
+        parser.error(
+            "--four-iridium requires --output so card stats are preserved"
+        )
+    if args.two_iridium_two_osmium and args.output is None:
+        parser.error(
+            "--two-iridium-two-osmium requires --output so card stats are preserved"
         )
     if args.four_osmium and args.output is None:
         parser.error(
@@ -359,6 +396,39 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
         run_mode = "hydrogen-vs-planner"
         competitors = "Hydrogen,Planner,Planner,Planner"
+        rotate_seats = True
+    elif args.four_iridium:
+        report = simulate_four_iridium(
+            args.games,
+            args.seed,
+            workers=args.workers,
+            daily_conditions=args.daily_conditions,
+            characters=args.characters,
+        )
+        run_mode = "four-iridium"
+        competitors = "Iridium,Iridium,Iridium,Iridium"
+        rotate_seats = True
+    elif args.two_iridium_two_osmium:
+        report = simulate_two_iridium_two_osmium(
+            args.games,
+            args.seed,
+            workers=args.workers,
+            daily_conditions=args.daily_conditions,
+            characters=args.characters,
+        )
+        run_mode = "two-iridium-two-osmium"
+        competitors = "Iridium,Osmium,Iridium,Osmium"
+        rotate_seats = True
+    elif args.iridium_vs_planner:
+        report = simulate_iridium_vs_planner(
+            args.games,
+            args.seed,
+            workers=args.workers,
+            daily_conditions=args.daily_conditions,
+            characters=args.characters,
+        )
+        run_mode = "iridium-vs-planner"
+        competitors = "Iridium,Planner,Planner,Planner"
         rotate_seats = True
     elif args.four_osmium:
         report = simulate_four_osmium(

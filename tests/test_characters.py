@@ -218,8 +218,11 @@ class CharacterTests(unittest.TestCase):
         import sys
 
         modes = {
-            "": "simulate_four_osmium",
+            "": "simulate_four_iridium",
             "--four-random": "simulate_games",
+            "--four-iridium": "simulate_four_iridium",
+            "--iridium-vs-planner": "simulate_iridium_vs_planner",
+            "--two-iridium-two-osmium": "simulate_two_iridium_two_osmium",
             "--four-osmium": "simulate_four_osmium",
             "--osmium-vs-planner": "simulate_osmium_vs_planner",
             "--two-osmium-two-hydrogen": "simulate_two_osmium_two_hydrogen",

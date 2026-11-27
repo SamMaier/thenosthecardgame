@@ -300,7 +300,7 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(metadata["competitors"], "Osmium,Osmium,Osmium,Osmium")
         self.assertTrue(metadata["rotate_seats"])
 
-    def test_no_arg_cli_defaults_to_four_osmium_10000_runs_32_workers_and_sequential_date_output(
+    def test_no_arg_cli_defaults_to_four_iridium_10000_runs_32_workers_and_sequential_date_output(
         self,
     ) -> None:
         from datetime import date
@@ -308,7 +308,7 @@ class SimulationTests(unittest.TestCase):
         from thenos.__main__ import main
 
         fake_report = simulate_games(1, seed=111, workers=1)
-        fake_report.ais["Osmium"] = AIStatistics(
+        fake_report.ais["Iridium"] = AIStatistics(
             games=4,
             score_total=120,
             win_credit=1.0,
@@ -329,7 +329,7 @@ class SimulationTests(unittest.TestCase):
                 patch("thenos.__main__.DEFAULT_RESULTS_DIR", results_dir),
                 patch("thenos.__main__.date", _FixedDate),
                 patch(
-                    "thenos.__main__.simulate_four_osmium",
+                    "thenos.__main__.simulate_four_iridium",
                     return_value=fake_report,
                 ) as run_mock,
                 patch("thenos.__main__._code_revision", return_value="test"),
@@ -349,17 +349,20 @@ class SimulationTests(unittest.TestCase):
             )
             self.assertEqual(
                 write_mock.call_args.args[1],
-                results_dir / "four-osmium-1-20261120.csv",
+                results_dir / "four-iridium-1-20261120.csv",
             )
             metadata = write_mock.call_args.kwargs["metadata"]
             self.assertEqual(metadata["seed"], 20261120)
-            self.assertEqual(metadata["run_mode"], "four-osmium")
-            self.assertEqual(metadata["competitors"], "Osmium,Osmium,Osmium,Osmium")
+            self.assertEqual(metadata["run_mode"], "four-iridium")
+            self.assertEqual(metadata["competitors"], "Iridium,Iridium,Iridium,Iridium")
             self.assertEqual(metadata["workers"], 32)
             self.assertTrue(metadata["rotate_seats"])
 
             results_dir.mkdir(parents=True, exist_ok=True)
-            (results_dir / "four-osmium-1-20261120.csv").write_text("", encoding="utf-8")
+            (results_dir / "four-iridium-1-20261120.csv").write_text("", encoding="utf-8")
+            (results_dir / "four-osmium-99-20261121.csv").write_text(
+                "", encoding="utf-8"
+            )
 
             # Second run on same date increments both run_number and seed.
             with (
@@ -367,7 +370,7 @@ class SimulationTests(unittest.TestCase):
                 patch("thenos.__main__.DEFAULT_RESULTS_DIR", results_dir),
                 patch("thenos.__main__.date", _FixedDate),
                 patch(
-                    "thenos.__main__.simulate_four_osmium",
+                    "thenos.__main__.simulate_four_iridium",
                     return_value=fake_report,
                 ) as run_mock,
                 patch("thenos.__main__._code_revision", return_value="test"),
@@ -387,11 +390,11 @@ class SimulationTests(unittest.TestCase):
             )
             self.assertEqual(
                 write_mock.call_args.args[1],
-                results_dir / "four-osmium-2-20261121.csv",
+                results_dir / "four-iridium-2-20261121.csv",
             )
 
-            (results_dir / "four-osmium-2-20261121.csv").write_text("", encoding="utf-8")
-            (results_dir / "four-osmium-10000-seed-20261122.csv").write_text(
+            (results_dir / "four-iridium-2-20261121.csv").write_text("", encoding="utf-8")
+            (results_dir / "four-iridium-10000-seed-20261122.csv").write_text(
                 "", encoding="utf-8"
             )
             _FixedDate.current = date(2026, 11, 21)
@@ -403,7 +406,7 @@ class SimulationTests(unittest.TestCase):
                 patch("thenos.__main__.DEFAULT_RESULTS_DIR", results_dir),
                 patch("thenos.__main__.date", _FixedDate),
                 patch(
-                    "thenos.__main__.simulate_four_osmium",
+                    "thenos.__main__.simulate_four_iridium",
                     return_value=fake_report,
                 ) as run_mock,
                 patch("thenos.__main__._code_revision", return_value="test"),
@@ -423,21 +426,21 @@ class SimulationTests(unittest.TestCase):
             )
             self.assertEqual(
                 write_mock.call_args.args[1],
-                results_dir / "four-osmium-3-20261123.csv",
+                results_dir / "four-iridium-3-20261123.csv",
             )
 
-            # Sidecar files and four-osmium-seed-<seed>.csv are also respected via main([]).
-            (results_dir / "four-osmium-3-20261123.characters.csv").write_text(
+            # Sidecar files and four-iridium-seed-<seed>.csv are also respected via main([]).
+            (results_dir / "four-iridium-3-20261123.characters.csv").write_text(
                 "", encoding="utf-8"
             )
-            (results_dir / "four-osmium-seed-20261124.csv").write_text(
+            (results_dir / "four-iridium-seed-20261124.csv").write_text(
                 "", encoding="utf-8"
             )
             with (
                 patch("thenos.__main__.DEFAULT_RESULTS_DIR", results_dir),
                 patch("thenos.__main__.date", _FixedDate),
                 patch(
-                    "thenos.__main__.simulate_four_osmium",
+                    "thenos.__main__.simulate_four_iridium",
                     return_value=fake_report,
                 ) as run_mock,
                 patch("thenos.__main__._code_revision", return_value="test"),
@@ -457,7 +460,7 @@ class SimulationTests(unittest.TestCase):
             )
             self.assertEqual(
                 write_mock.call_args.args[1],
-                results_dir / "four-osmium-4-20261125.csv",
+                results_dir / "four-iridium-4-20261125.csv",
             )
 
             file_instead_of_dir = Path(directory) / "not_a_dir"
@@ -482,9 +485,9 @@ class SimulationTests(unittest.TestCase):
         with (
             patch.object(sys, "argv", ["thenos", "4", "--output", "unused.csv"]),
             patch(
-                "thenos.__main__.simulate_four_osmium",
+                "thenos.__main__.simulate_four_iridium",
                 return_value=fake_report,
-            ) as osmium_mock,
+            ) as iridium_mock,
             patch("thenos.__main__._code_revision", return_value="test"),
             patch(
                 "thenos.__main__.write_report_csv",
@@ -493,14 +496,18 @@ class SimulationTests(unittest.TestCase):
             patch("builtins.print"),
         ):
             main()
-        osmium_mock.assert_called_once_with(
+        iridium_mock.assert_called_once_with(
             4,
             None,
             workers=32,
             daily_conditions=False,
             characters=False,
         )
-        self.assertEqual(write_mock.call_args.kwargs["metadata"]["run_mode"], "four-osmium")
+        default_metadata = write_mock.call_args.kwargs["metadata"]
+        self.assertEqual(default_metadata["run_mode"], "four-iridium")
+        self.assertEqual(
+            default_metadata["competitors"], "Iridium,Iridium,Iridium,Iridium"
+        )
 
         printed_lines: list[str] = []
         with (

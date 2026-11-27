@@ -993,8 +993,10 @@ def _contextual_copy_value(
     if imm_e == 0.0:
         e_val = 0.0
     else:
-        unspent_hand_cost = sum(
-            game.energy_cost(player_index, hc) for hc in player.hand
+        unspent_hand_cost = (
+            sum(game.cards_energy_costs(player_index, player.hand, _not_in_played=True))  # type: ignore[attr-defined]
+            if player.hand and hasattr(game, "cards_energy_costs")
+            else sum(game.energy_cost(player_index, hc) for hc in player.hand)
         )
         energy_need_weight = (
             1.35

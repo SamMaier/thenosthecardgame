@@ -9,19 +9,19 @@ Run the tests:
 python -m unittest discover -v
 ```
 
-Run the default 10,000-game four-Osmium card evaluation (32 workers,
-date-based seed, written to `results/four-osmium-<run_number>-<seed_used>.csv`):
+Run the default 10,000-game four-Iridium card evaluation (32 workers,
+date-based seed, written to `results/four-iridium-<run_number>-<seed_used>.csv`):
 
 ```console
 python -m thenos
 ```
 
-Or specify game count, seed, and output path explicitly (four-Osmium is the
+Or specify game count, seed, and output path explicitly (four-Iridium is the
 default CLI mode and requires `--output` when arguments are supplied so a long
 run cannot finish without persisting its report):
 
 ```console
-python -m thenos 4096 --seed 20260817 --workers 32 --output results/four-osmium-4096-seed-20260817.csv
+python -m thenos 4096 --seed 20260817 --workers 32 --output results/four-iridium-4096-seed-20260817.csv
 ```
 
 Run a reproducible four-Random plumbing simulation:
@@ -36,7 +36,7 @@ Run the standard seat-balanced AI benchmark:
 python -m thenos 1000 --seed 1 --greedy-vs-random --workers 32
 ```
 
-`OsmiumAI` (`OsmiumBrain`) is the preferred competitive built-in
+`IridiumAI` (`IridiumBrain`) is the preferred competitive built-in
 policy and is available from `thenos.ais`. To compare `GalaxybrainAI` with
 deprecated Megamind, run the fixed speed and two-versus-two acceptance
 benchmark with:
@@ -67,7 +67,7 @@ Daily Conditions are disabled by default. Add `--daily-conditions` to any
 simulation mode to enable them, for example:
 
 ```powershell
-wsl.exe python3 -m thenos 8 --seed 20260904 --workers 32 --four-osmium --daily-conditions --output results/daily-conditions-smoke.csv
+wsl.exe python3 -m thenos 8 --seed 20260904 --workers 32 --four-iridium --daily-conditions --output results/daily-conditions-smoke.csv
 ```
 
 The separate eight-card deck is shuffled once per game. One condition is revealed
@@ -109,7 +109,7 @@ Characters are disabled by default. Add `--characters` to any simulation mode
 to assign four distinct characters at random before each game, for example:
 
 ```powershell
-wsl.exe python3 -m thenos 8 --seed 20260908 --workers 32 --four-osmium --characters --output results/characters-smoke.csv
+wsl.exe python3 -m thenos 8 --seed 20260908 --workers 32 --four-iridium --characters --output results/characters-smoke.csv
 ```
 
 Each character is public and remains with its player for all six days. Foodie,

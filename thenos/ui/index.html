@@ -1,0 +1,1606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Nos — Play vs 3 CPUs</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --border: #d0d7de;
+    --text: #1f2328;
+    --muted: #59636e;
+    --accent: #0969da;
+    --accent-bg: #ddf4ff;
+    --playable-bg: #dafbe1;
+    --playable-border: #1a7f37;
+    --warn-bg: #fff8c5;
+    --warn-border: #9a6700;
+    --err-bg: #ffebe9;
+    --err-border: #cf222e;
+    --badge-bg: #eaeef2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.4;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  header h1 {
+    margin: 0 8px 0 0;
+    font-size: 18px;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+  .controls label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+  }
+  input, select, button {
+    font: inherit;
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+  }
+  button {
+    cursor: pointer;
+    font-weight: 500;
+  }
+  button:hover:not(:disabled) {
+    background: #f3f4f6;
+    border-color: #8c959f;
+  }
+  button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  button.primary {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  button.primary:hover:not(:disabled) {
+    background: #0860ca;
+  }
+  button.danger {
+    background: #cf222e;
+    color: #fff;
+    border-color: #cf222e;
+  }
+  button.danger:hover:not(:disabled) {
+    background: #a40e26;
+  }
+  main {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 12px 16px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .panel-title {
+    font-weight: 700;
+    font-size: 14px;
+    margin: 0 0 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .status-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    font-size: 13px;
+  }
+  .pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--badge-bg);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .pill.accent { background: var(--accent-bg); color: #0550ae; }
+  .pill.warn { background: var(--warn-bg); color: #6e4600; border: 1px solid var(--warn-border); }
+  .pill.good { background: var(--playable-bg); color: #116329; }
+  .pill.err { background: var(--err-bg); color: #a40e26; }
+  .prompt-box {
+    border: 2px solid var(--accent);
+    background: #f8fbff;
+  }
+  .prompt-box.thinking {
+    border-color: var(--border);
+    background: var(--panel);
+  }
+  .prompt-box.error {
+    border-color: var(--err-border);
+    background: var(--err-bg);
+  }
+  .prompt-box.finished {
+    border-color: var(--playable-border);
+    background: #f4fcf6;
+  }
+  .prompt-box.play-mode {
+    border-color: #6e40c9;
+    background: #f3f0ff;
+  }
+  .play-mode-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .pill.energy-pill {
+    background: #fff3bf;
+    border: 1px solid #d68708;
+    color: #2b221b;
+  }
+  .prompt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+    align-items: center;
+  }
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 8px;
+  }
+  .card {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    background: #fff;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12.5px;
+  }
+  .card.playable, .card.clickable {
+    border: 2px solid var(--playable-border);
+    background: var(--playable-bg);
+    cursor: pointer;
+  }
+  .card.playable:hover, .card.clickable:hover {
+    filter: brightness(0.97);
+  }
+  .in-flight .card.playable, .in-flight .card.clickable {
+    cursor: wait;
+  }
+  .in-flight .card.playable:hover, .in-flight .card.clickable:hover {
+    filter: none;
+  }
+  .card.selected {
+    border: 2px solid var(--accent);
+    background: var(--accent-bg);
+  }
+  .card.disabled-card {
+    opacity: 0.72;
+    background: #f9fafb;
+  }
+  .card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    font-weight: 700;
+  }
+  .card-title {
+    flex: 1;
+    min-width: 0;
+  }
+  .energy-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #f8c630;
+    border: 1.5px solid #d68708;
+    color: #2b221b;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .card-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+  .card-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .pill.tag-pill {
+    font-size: 11px;
+    padding: 1px 7px;
+    border: 1px solid rgba(0, 0, 0, 0.16);
+    color: #ffffff;
+  }
+  .pill.tag-outdoors { background: #4a6b43; }
+  .pill.tag-indoors { background: #8c5338; }
+  .pill.tag-relax { background: #7e52a0; }
+  .pill.tag-board-game { background: #1b6984; }
+  .pill.tag-item { background: #5c5852; }
+  .pill.tag-social { background: #da9b38; color: #1a1a1a; }
+  .pill.tag-food { background: #b54e29; }
+  .pill.tag-exercise { background: #b24a60; }
+  .tomorrow-note {
+    font-size: 11px;
+    font-weight: 500;
+    font-style: italic;
+    color: #8a6116;
+    align-self: center;
+  }
+  .card-effect {
+    white-space: pre-line;
+    font-size: 12px;
+  }
+  .card-note {
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .players-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+    gap: 10px;
+  }
+  .player-box {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    background: #fff;
+  }
+  .player-box.human {
+    border-color: var(--accent);
+    background: #fbfdff;
+  }
+  .player-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 6px;
+  }
+  .zone-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-top: 6px;
+    margin-bottom: 4px;
+  }
+  .played-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .mini-card {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 4px 7px;
+    background: #f9fafb;
+    font-size: 12px;
+    max-width: 240px;
+  }
+  .mini-card.tomorrow {
+    background: #fff8e6;
+    border-color: #d4a72c;
+  }
+  .bottom-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  @media (max-width: 900px) {
+    .bottom-grid { grid-template-columns: 1fr; }
+  }
+  .log-box {
+    max-height: 260px;
+    overflow-y: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    background: #f8f9fa;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+  }
+  .log-line { padding: 1px 0; }
+  .order-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #fff;
+    margin-bottom: 6px;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 13px;
+  }
+  th, td {
+    border: 1px solid var(--border);
+    padding: 6px 8px;
+    text-align: left;
+  }
+  th { background: #f3f4f6; }
+  .muted { color: var(--muted); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>The Nos</h1>
+  <div class="controls">
+    <label>CPU AI:
+      <select id="cfg-ai"></select>
+    </label>
+    <label>Your Seat:
+      <select id="cfg-seat">
+        <option value="0">Player 1</option>
+        <option value="1">Player 2</option>
+        <option value="2">Player 3</option>
+        <option value="3">Player 4</option>
+      </select>
+    </label>
+    <label>
+      <input type="checkbox" id="cfg-characters"> Characters
+    </label>
+    <label>
+      <input type="checkbox" id="cfg-conditions"> Daily Conditions
+    </label>
+    <label>Seed:
+      <input type="number" id="cfg-seed" placeholder="random" style="width:110px">
+    </label>
+    <button id="btn-new-game" class="primary">New Game</button>
+  </div>
+</header>
+
+<main>
+  <section id="status-bar" class="panel status-bar hidden"></section>
+  <section id="prompt-box" class="panel prompt-box"></section>
+  <section id="suitcase-panel" class="panel hidden"></section>
+  <section id="hand-panel" class="panel hidden"></section>
+  <section id="players-panel" class="panel hidden"></section>
+  <section id="discard-panel" class="panel hidden"></section>
+
+  <div class="bottom-grid">
+    <section id="summary-panel" class="panel hidden"></section>
+    <section id="log-panel" class="panel hidden">
+      <div class="panel-title"><span>Game Log</span></div>
+      <div id="log-box" class="log-box"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  const state = {
+    sessionId: null,
+    snapshot: null,
+    inFlight: false,
+    pollTimer: null,
+    selectedIndices: new Set(),
+    orderIndices: [],
+    promptKey: null,
+    showDiscard: false,
+    lastEventId: 0,
+    gameGen: 0,
+    actionError: null,
+  };
+
+  const els = {
+    cfgAi: document.getElementById("cfg-ai"),
+    cfgSeat: document.getElementById("cfg-seat"),
+    cfgChars: document.getElementById("cfg-characters"),
+    cfgConds: document.getElementById("cfg-conditions"),
+    cfgSeed: document.getElementById("cfg-seed"),
+    btnNew: document.getElementById("btn-new-game"),
+    statusBar: document.getElementById("status-bar"),
+    promptBox: document.getElementById("prompt-box"),
+    suitcasePanel: document.getElementById("suitcase-panel"),
+    handPanel: document.getElementById("hand-panel"),
+    playersPanel: document.getElementById("players-panel"),
+    discardPanel: document.getElementById("discard-panel"),
+    summaryPanel: document.getElementById("summary-panel"),
+    logPanel: document.getElementById("log-panel"),
+    logBox: document.getElementById("log-box"),
+  };
+
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === null || v === undefined || v === false) continue;
+        if (k === "class") node.className = v;
+        else if (k === "text") node.textContent = String(v);
+        else if (k.startsWith("on") && typeof v === "function") {
+          node.addEventListener(k.slice(2).toLowerCase(), v);
+        } else if (k === "disabled") {
+          node.disabled = Boolean(v);
+        } else {
+          node.setAttribute(k, String(v));
+        }
+      }
+    }
+    for (const child of children) {
+      if (child === null || child === undefined || child === false) continue;
+      if (typeof child === "string" || typeof child === "number") {
+        node.appendChild(document.createTextNode(String(child)));
+      } else {
+        node.appendChild(child);
+      }
+    }
+    return node;
+  }
+
+  async function apiJson(url, options) {
+    const resp = await fetch(url, options);
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const err = new Error(data.error || `HTTP ${resp.status}`);
+      err.status = resp.status;
+      throw err;
+    }
+    return data;
+  }
+
+  function clearPoll() {
+    if (state.pollTimer !== null) {
+      clearTimeout(state.pollTimer);
+      state.pollTimer = null;
+    }
+  }
+
+  function schedulePoll() {
+    clearPoll();
+    if (!state.sessionId || !state.snapshot || state.snapshot.status !== "thinking") {
+      return;
+    }
+    const gen = state.gameGen;
+    const sid = state.sessionId;
+    state.pollTimer = setTimeout(async () => {
+      if (gen !== state.gameGen || sid !== state.sessionId) return;
+      try {
+        const snap = await apiJson(
+          `/api/state?session_id=${encodeURIComponent(sid)}`
+        );
+        if (gen !== state.gameGen || sid !== state.sessionId) return;
+        applySnapshot(snap);
+      } catch (err) {
+        if (gen !== state.gameGen || sid !== state.sessionId) return;
+        renderError(`Polling failed: ${err.message}`);
+      }
+    }, 150);
+  }
+
+  function applySnapshot(snap) {
+    state.snapshot = snap;
+    state.actionError = null;
+    if (snap.session_id) state.sessionId = snap.session_id;
+
+    const pKey = snap.prompt ? `${snap.session_id}:${snap.prompt.prompt_id}` : null;
+    if (pKey !== state.promptKey) {
+      state.promptKey = pKey;
+      state.selectedIndices = new Set();
+      if (
+        snap.prompt &&
+        (snap.prompt.kind === "order_cards_for_trunk" ||
+          snap.prompt.kind === "order_daily_conditions")
+      ) {
+        state.orderIndices = snap.prompt.candidates.map((c) => c.index);
+      } else {
+        state.orderIndices = [];
+      }
+    }
+
+    renderAll();
+    if (snap.status === "thinking") {
+      schedulePoll();
+    } else {
+      clearPoll();
+    }
+  }
+
+  async function startNewGame() {
+    if (els.btnNew.disabled) return;
+    const rawSeed = els.cfgSeed.value.trim();
+    let seed = null;
+    if (rawSeed !== "") {
+      if (!/^-?\d+$/.test(rawSeed)) {
+        if (state.snapshot && state.snapshot.prompt) {
+          state.actionError = "Seed must be an integer.";
+          renderAll();
+        } else {
+          renderError("Seed must be an integer.");
+        }
+        return;
+      }
+      seed = Number.parseInt(rawSeed, 10);
+    }
+
+    clearPoll();
+    state.gameGen += 1;
+    const gen = state.gameGen;
+    state.actionError = null;
+    state.inFlight = true;
+    els.btnNew.disabled = true;
+
+    try {
+      if (state.sessionId) {
+        await fetch("/api/abort", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: state.sessionId }),
+        }).catch(() => {});
+      }
+      if (gen !== state.gameGen) return;
+      state.lastEventId = 0;
+      els.logBox.textContent = "";
+      const snap = await apiJson("/api/new", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ai: els.cfgAi.value || "iridium",
+          human_seat: Number.parseInt(els.cfgSeat.value, 10) || 0,
+          characters: els.cfgChars.checked,
+          daily_conditions: els.cfgConds.checked,
+          seed,
+        }),
+      });
+      if (gen !== state.gameGen) return;
+      state.inFlight = false;
+      els.btnNew.disabled = false;
+      applySnapshot(snap);
+    } catch (err) {
+      if (gen !== state.gameGen) return;
+      state.inFlight = false;
+      els.btnNew.disabled = false;
+      renderError(`Could not start game: ${err.message}`);
+    }
+  }
+
+  async function submitAction(choice) {
+    if (state.inFlight || !state.snapshot || !state.snapshot.prompt) return;
+    const gen = state.gameGen;
+    const sid = state.sessionId;
+    const promptId = state.snapshot.prompt.prompt_id;
+    state.actionError = null;
+    state.inFlight = true;
+    renderAll();
+    try {
+      const snap = await apiJson("/api/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: sid,
+          prompt_id: promptId,
+          choice,
+        }),
+      });
+      if (gen !== state.gameGen || sid !== state.sessionId) return;
+      state.inFlight = false;
+      applySnapshot(snap);
+    } catch (err) {
+      if (gen !== state.gameGen || sid !== state.sessionId) return;
+      state.inFlight = false;
+      if (err.status === 409 && sid) {
+        const latest = await apiJson(
+          `/api/state?session_id=${encodeURIComponent(sid)}`
+        ).catch(() => null);
+        if (gen !== state.gameGen || sid !== state.sessionId) return;
+        if (latest) {
+          applySnapshot(latest);
+          return;
+        }
+      }
+      state.actionError = `Action rejected: ${err.message}`;
+      renderAll();
+    }
+  }
+
+  function renderError(message) {
+    els.promptBox.className = "panel prompt-box error";
+    els.promptBox.textContent = "";
+    els.promptBox.appendChild(el("div", { class: "panel-title", text: "Error" }));
+    els.promptBox.appendChild(el("div", { text: message }));
+    if (state.snapshot) {
+      renderHand(state.snapshot, true);
+    }
+  }
+
+  function formatSigned(n) {
+    return n >= 0 ? `+${n}` : String(n);
+  }
+
+  const TAG_CLASSES = {
+    "Outdoors": "tag-outdoors",
+    "Indoors": "tag-indoors",
+    "Relax": "tag-relax",
+    "Board Game": "tag-board-game",
+    "Item": "tag-item",
+    "Social": "tag-social",
+    "Food": "tag-food",
+    "Exercise": "tag-exercise",
+  };
+
+  function makeTagPill(tag) {
+    const cls = TAG_CLASSES[tag] ? `pill tag-pill ${TAG_CLASSES[tag]}` : "pill";
+    return el("span", { class: cls, text: tag });
+  }
+
+  function isPlayPrompt(p) {
+    return Boolean(
+      p &&
+        (p.kind === "play_or_bed" ||
+          p.kind === "choose_card_to_play" ||
+          p.kind === "choose_extra_card_to_play")
+    );
+  }
+
+  function makeCardElement(card, options = {}) {
+    const {
+      clickable = false,
+      playable = false,
+      selected = false,
+      disabled = false,
+      onClick = null,
+      costValue = null,
+      extraBadges = [],
+      note = null,
+    } = options;
+
+    const classes = ["card"];
+    if (playable) classes.push("playable");
+    else if (clickable) classes.push("clickable");
+    if (selected) classes.push("selected");
+    if (disabled) classes.push("disabled-card");
+
+    const displayCost =
+      costValue !== null
+        ? costValue
+        : card.effective_cost !== undefined
+        ? card.effective_cost
+        : card.printed_cost;
+    const costModified =
+      card.printed_cost !== undefined && displayCost !== card.printed_cost;
+    const energyTooltip = costModified
+      ? `Energy cost: ${displayCost} (base ${card.printed_cost})`
+      : `Energy cost: ${displayCost}`;
+
+    const stats = el(
+      "div",
+      { class: "card-stats" },
+      el("span", { class: "pill", text: `Fun: ${card.base_fun}` }),
+      costModified
+        ? el("span", { class: "pill", text: `Base: ${card.printed_cost}` })
+        : null,
+      card.has_tomorrow_action
+        ? el("span", { class: "tomorrow-note", text: "Tomorrow" })
+        : null,
+      card.marked ? el("span", { class: "pill accent", text: "Marked Cube" }) : null,
+      ...extraBadges.map((b) => el("span", { class: "pill accent", text: b }))
+    );
+
+    const tags = (card.all_tags && card.all_tags.length ? card.all_tags : card.tags) || [];
+    const node = el(
+      "div",
+      {
+        class: classes.join(" "),
+        onClick: !state.inFlight && onClick ? onClick : null,
+      },
+      el(
+        "div",
+        { class: "card-header" },
+        el("span", {
+          class: "energy-badge",
+          title: energyTooltip,
+          text: displayCost,
+        }),
+        el("span", { class: "card-title", text: card.title }),
+        card.context ? el("span", { class: "pill", text: card.context }) : null
+      ),
+      tags.length
+        ? el("div", { class: "card-tags" }, ...tags.map((t) => makeTagPill(t)))
+        : null,
+      stats,
+      card.effect ? el("div", { class: "card-effect", text: card.effect }) : null,
+      note ? el("div", { class: "card-note", text: note }) : null
+    );
+    return node;
+  }
+
+  function renderStatusBar(snap) {
+    els.statusBar.classList.remove("hidden");
+    els.statusBar.textContent = "";
+
+    const phaseLabels = {
+      setup: "Setup",
+      start_day: "Start of Day",
+      draw: "Draw Phase",
+      play: "Playing Phase",
+      end_day: "End of Day",
+    };
+
+    els.statusBar.appendChild(
+      el("span", { class: "pill accent", text: `Day ${snap.day} / ${snap.days_per_game}` })
+    );
+    els.statusBar.appendChild(
+      el("span", { class: "pill", text: phaseLabels[snap.phase] || snap.phase || "Ready" })
+    );
+    els.statusBar.appendChild(
+      el("span", { class: "pill", text: `Trunk: ${snap.trunk_count}` })
+    );
+    const discardBtn = el("button", {
+      text: `Discard Pile: ${snap.discard_count}${state.showDiscard ? " (Hide)" : " (View)"}`,
+      onClick: () => {
+        state.showDiscard = !state.showDiscard;
+        renderDiscardPanel(snap);
+        renderStatusBar(snap);
+      },
+    });
+    els.statusBar.appendChild(discardBtn);
+    els.statusBar.appendChild(
+      el("span", { class: "muted", text: `Seed: ${snap.seed}` })
+    );
+
+    if (snap.daily_conditions_enabled && snap.daily_condition) {
+      els.statusBar.appendChild(
+        el("span", {
+          class: "pill warn",
+          text: `Condition: ${snap.daily_condition.title} — ${snap.daily_condition.effect}`,
+        })
+      );
+    }
+
+    if (snap.daily_conditions_enabled && Array.isArray(snap.known_conditions)) {
+      const knownText = snap.known_conditions
+        .map((c, i) => `Day +${i + 1}: ${c ? c.title : "?"}`)
+        .join(", ");
+      if (knownText) {
+        els.statusBar.appendChild(
+          el("span", { class: "pill accent", text: `Known upcoming: ${knownText}` })
+        );
+      }
+    }
+  }
+
+  function renderPrompt(snap) {
+    const box = els.promptBox;
+    box.textContent = "";
+
+    if (snap.status === "thinking") {
+      box.className = "panel prompt-box thinking";
+      box.appendChild(el("div", { class: "panel-title", text: "CPUs are thinking..." }));
+      box.appendChild(
+        el("div", { class: "muted", text: "Waiting for CPU decisions..." })
+      );
+      return;
+    }
+
+    if (snap.status === "error") {
+      box.className = "panel prompt-box error";
+      box.appendChild(el("div", { class: "panel-title", text: "Game Error" }));
+      box.appendChild(el("div", { text: snap.error || "Unknown error" }));
+      return;
+    }
+
+    if (snap.status === "finished") {
+      box.className = "panel prompt-box finished";
+      box.appendChild(
+        el("div", { class: "panel-title", text: "Game Over — Final Standings" })
+      );
+      const table = el("table");
+      table.appendChild(
+        el(
+          "thead",
+          null,
+          el(
+            "tr",
+            null,
+            el("th", { text: "Rank" }),
+            el("th", { text: "Player" }),
+            el("th", { text: "Fun" }),
+            el("th", { text: "Result" })
+          )
+        )
+      );
+      const tbody = el("tbody");
+      (snap.standings || []).forEach((row, i) => {
+        const resultLabel = row.is_winner
+          ? row.win_share < 1
+            ? `Tied Winner (${row.win_share.toFixed(2)})`
+            : "Winner!"
+          : "";
+        tbody.appendChild(
+          el(
+            "tr",
+            null,
+            el("td", { text: i + 1 }),
+            el("td", { text: row.name }),
+            el("td", { text: row.fun }),
+            el("td", { text: resultLabel })
+          )
+        );
+      });
+      table.appendChild(tbody);
+      box.appendChild(table);
+      box.appendChild(
+        el(
+          "div",
+          { class: "prompt-actions" },
+          el("button", {
+            class: "primary",
+            text: "Play Again",
+            disabled: state.inFlight,
+            onClick: startNewGame,
+          })
+        )
+      );
+      return;
+    }
+
+    const p = snap.prompt;
+    if (!p) return;
+    if (isPlayPrompt(p)) {
+      box.className = "panel prompt-box play-mode";
+      if (state.actionError) {
+        box.appendChild(
+          el("div", {
+            class: "pill err",
+            style: "margin-bottom:6px",
+            text: state.actionError,
+          })
+        );
+      }
+      const human = snap.players[snap.human_seat];
+      const hand = (human && human.hand) || [];
+      box.appendChild(
+        el(
+          "div",
+          { class: "panel-title" },
+          el("span", { text: p.title }),
+          human
+            ? el(
+                "div",
+                { class: "play-mode-meta" },
+                el("span", {
+                  class: "pill energy-pill",
+                  text: `Energy: ${human.energy}`,
+                }),
+                el("span", { class: "pill", text: `Fun: ${human.fun}` }),
+                el("span", {
+                  class: "pill accent",
+                  text: `Today Proj: ${formatSigned(human.projected_today_fun)}`,
+                }),
+                el("span", { class: "pill", text: `Hand: ${hand.length}` })
+              )
+            : null
+        )
+      );
+      box.appendChild(el("div", { text: p.message }));
+
+      const hasPlayable = Array.isArray(p.playable_indices) && p.playable_indices.length > 0;
+      const actions = el("div", { class: "prompt-actions" });
+      if (p.kind === "play_or_bed") {
+        actions.appendChild(
+          el("button", {
+            class: "danger",
+            text: "Go to Bed",
+            disabled: state.inFlight,
+            onClick: () => submitAction({ action: "bed" }),
+          })
+        );
+        if (hasPlayable) {
+          actions.appendChild(
+            el("span", { class: "pill good", text: "Click a green card to play" })
+          );
+        }
+      } else if (p.kind === "choose_extra_card_to_play") {
+        actions.appendChild(
+          el("button", {
+            class: "primary",
+            text: "Finish Extra Plays (End Turn)",
+            disabled: state.inFlight,
+            onClick: () => submitAction(null),
+          })
+        );
+        if (hasPlayable) {
+          actions.appendChild(
+            el("span", { class: "pill good", text: "Click a green card to play" })
+          );
+        }
+      } else if (hasPlayable) {
+        actions.appendChild(
+          el("span", { class: "pill good", text: "Click a green card below to play" })
+        );
+      }
+      box.appendChild(actions);
+
+      const handGrid = buildHandGrid(hand, p);
+      handGrid.style.marginTop = "8px";
+      box.appendChild(handGrid);
+      return;
+    }
+
+    box.className = "panel prompt-box";
+    if (state.actionError) {
+      box.appendChild(
+        el("div", {
+          class: "pill err",
+          style: "margin-bottom:6px",
+          text: state.actionError,
+        })
+      );
+    }
+    box.appendChild(el("div", { class: "panel-title", text: p.title }));
+    box.appendChild(el("div", { text: p.message }));
+
+    const actions = el("div", { class: "prompt-actions" });
+
+    if (p.kind === "choose_suitcase_card" || p.kind === "choose_suitcase_target") {
+      box.appendChild(
+        el("div", {
+          class: "muted",
+          style: "margin-top:6px",
+          text: "Click a highlighted card in the Suitcase section below.",
+        })
+      );
+      return;
+    }
+
+    if (p.kind === "choose_player") {
+      for (const c of p.candidates) {
+        const label = `${c.name} — Fun: ${c.fun}, Energy: ${c.energy}, Played: ${c.played_count}${c.asleep ? " (Asleep)" : ""}`;
+        actions.appendChild(
+          el("button", {
+            class: "primary",
+            text: label,
+            disabled: state.inFlight,
+            onClick: () => submitAction(c.player_index),
+          })
+        );
+      }
+      box.appendChild(actions);
+      return;
+    }
+
+    if (p.kind === "choose_tag") {
+      for (const tag of p.tags) {
+        actions.appendChild(
+          el("button", {
+            class: "primary",
+            text: tag,
+            disabled: state.inFlight,
+            onClick: () => submitAction(tag),
+          })
+        );
+      }
+      box.appendChild(actions);
+      return;
+    }
+
+    if (p.kind === "choose_energy_to_spend") {
+      const limit = Math.min(p.maximum, 15);
+      for (let i = 0; i <= limit; i += 1) {
+        actions.appendChild(
+          el("button", {
+            class: i === p.maximum ? "primary" : "",
+            text: `${i} Energy`,
+            disabled: state.inFlight,
+            onClick: () => submitAction(i),
+          })
+        );
+      }
+      if (p.maximum > 15) {
+        const input = el("input", {
+          type: "number",
+          min: 0,
+          max: p.maximum,
+          value: p.maximum,
+          style: "width:90px",
+        });
+        actions.appendChild(input);
+        actions.appendChild(
+          el("button", {
+            class: "primary",
+            text: "Spend Custom",
+            disabled: state.inFlight,
+            onClick: () => {
+              const raw = input.value.trim();
+              if (!/^\d+$/.test(raw)) {
+                state.actionError = `Enter an integer between 0 and ${p.maximum}.`;
+                renderAll();
+                return;
+              }
+              const val = Number.parseInt(raw, 10);
+              if (val < 0 || val > p.maximum) {
+                state.actionError = `Energy must be between 0 and ${p.maximum}.`;
+                renderAll();
+                return;
+              }
+              submitAction(val);
+            },
+          })
+        );
+      }
+      box.appendChild(actions);
+      return;
+    }
+
+    if (p.kind === "choose_optional_action" || p.kind === "choose_extra_suitcase_pick") {
+      if (p.kind === "choose_optional_action" && Array.isArray(p.quacks_revealed)) {
+        const info = el("div", { style: "margin-top:6px" });
+        info.appendChild(
+          el("div", {
+            text: `Revealed so far (${p.quacks_revealed.length}): ${
+              p.quacks_revealed.length
+                ? p.quacks_revealed.map((r) => `${r.title} [${r.tags.join(", ")}]`).join(" -> ")
+                : "None yet"
+            }`,
+          })
+        );
+        if (p.potential_fun !== null && p.potential_fun !== undefined) {
+          info.appendChild(
+            el("div", {
+              class: "pill good",
+              style: "margin-top:4px",
+              text: `Current Fun if you stop now: ${p.potential_fun}`,
+            })
+          );
+        }
+        box.appendChild(info);
+      }
+      actions.appendChild(
+        el("button", {
+          class: "primary",
+          text: p.yes_label || "Yes",
+          disabled: state.inFlight,
+          onClick: () => submitAction(true),
+        })
+      );
+      actions.appendChild(
+        el("button", {
+          text: p.no_label || "No",
+          disabled: state.inFlight,
+          onClick: () => submitAction(false),
+        })
+      );
+      box.appendChild(actions);
+      return;
+    }
+
+    if (
+      p.kind === "choose_card_to_discard" ||
+      p.kind === "choose_card_to_copy" ||
+      p.kind === "choose_card_target"
+    ) {
+      const grid = el("div", { class: "card-grid", style: "margin-top:8px" });
+      for (const c of p.candidates) {
+        const costValue = c.copy_cost !== undefined ? c.copy_cost : null;
+        grid.appendChild(
+          makeCardElement(c, {
+            clickable: true,
+            costValue,
+            onClick: () => submitAction(c.index),
+          })
+        );
+      }
+      box.appendChild(grid);
+      return;
+    }
+
+    if (
+      p.kind === "choose_cards_to_discard" ||
+      p.kind === "choose_cards_for_trunk"
+    ) {
+      const grid = el("div", { class: "card-grid", style: "margin-top:8px" });
+      for (const c of p.candidates) {
+        const isSel = state.selectedIndices.has(c.index);
+        grid.appendChild(
+          makeCardElement(c, {
+            clickable: true,
+            selected: isSel,
+            onClick: () => {
+              if (state.selectedIndices.has(c.index)) {
+                state.selectedIndices.delete(c.index);
+              } else {
+                state.selectedIndices.add(c.index);
+              }
+              renderPrompt(snap);
+            },
+          })
+        );
+      }
+      box.appendChild(grid);
+      actions.appendChild(
+        el("button", {
+          class: "primary",
+          text: `Confirm Selection (${state.selectedIndices.size} selected)`,
+          disabled: state.inFlight,
+          onClick: () =>
+            submitAction(Array.from(state.selectedIndices).sort((a, b) => a - b)),
+        })
+      );
+      actions.appendChild(
+        el("button", {
+          text: "Clear",
+          disabled: state.inFlight,
+          onClick: () => {
+            state.selectedIndices.clear();
+            renderPrompt(snap);
+          },
+        })
+      );
+      box.appendChild(actions);
+      return;
+    }
+
+    if (
+      p.kind === "order_cards_for_trunk" ||
+      p.kind === "order_daily_conditions"
+    ) {
+      const byIdx = new Map(p.candidates.map((c) => [c.index, c]));
+      const list = el("div", { style: "margin-top:8px" });
+      state.orderIndices.forEach((origIdx, pos) => {
+        const item = byIdx.get(origIdx);
+        const posLabel =
+          p.kind === "order_daily_conditions"
+            ? pos === 0
+              ? "Next Day"
+              : `Day +${pos + 1}`
+            : pos === 0
+            ? "Top (1st)"
+            : pos === state.orderIndices.length - 1
+            ? `Bottom (${pos + 1})`
+            : `#${pos + 1}`;
+
+        const desc =
+          p.kind === "order_daily_conditions"
+            ? `${item.title} — ${item.effect}`
+            : `${item.title} (${(item.tags || []).join(", ")}, Cost ${item.printed_cost}, ${item.base_fun} Fun)${
+                item.effect ? " — " + item.effect : ""
+              }`;
+
+        const move = (newPos) => {
+          const arr = state.orderIndices.slice();
+          const [moved] = arr.splice(pos, 1);
+          arr.splice(newPos, 0, moved);
+          state.orderIndices = arr;
+          renderPrompt(snap);
+        };
+
+        list.appendChild(
+          el(
+            "div",
+            { class: "order-row" },
+            el(
+              "div",
+              null,
+              el("span", { class: "pill accent", text: posLabel }),
+              " ",
+              el("span", { text: desc })
+            ),
+            el(
+              "div",
+              { style: "display:flex; gap:4px; flex-shrink:0" },
+              el("button", {
+                text: "Top",
+                disabled: state.inFlight || pos === 0,
+                onClick: () => move(0),
+              }),
+              el("button", {
+                text: "↑",
+                disabled: state.inFlight || pos === 0,
+                onClick: () => move(pos - 1),
+              }),
+              el("button", {
+                text: "↓",
+                disabled: state.inFlight || pos === state.orderIndices.length - 1,
+                onClick: () => move(pos + 1),
+              })
+            )
+          )
+        );
+      });
+      box.appendChild(list);
+      actions.appendChild(
+        el("button", {
+          class: "primary",
+          text: "Confirm Order",
+          disabled: state.inFlight,
+          onClick: () => submitAction(state.orderIndices.slice()),
+        })
+      );
+      box.appendChild(actions);
+    }
+  }
+
+  function renderSuitcase(snap) {
+    els.suitcasePanel.classList.remove("hidden");
+    els.suitcasePanel.textContent = "";
+    const p = snap.status === "waiting" ? snap.prompt : null;
+    const activeSuitcase =
+      p &&
+      (p.kind === "choose_suitcase_card" || p.kind === "choose_suitcase_target");
+
+    els.suitcasePanel.appendChild(
+      el(
+        "div",
+        { class: "panel-title" },
+        el("span", { text: "Suitcase (4 Face-Up Cards)" }),
+        activeSuitcase
+          ? el("span", {
+              class: "pill good",
+              text:
+                p.kind === "choose_suitcase_target"
+                  ? "Click a card to mark it"
+                  : "Click a card to pick it",
+            })
+          : null
+      )
+    );
+
+    const grid = el("div", { class: "card-grid" });
+    for (const card of snap.suitcase) {
+      grid.appendChild(
+        makeCardElement(card, {
+          clickable: Boolean(activeSuitcase),
+          onClick: activeSuitcase ? () => submitAction(card.index) : null,
+        })
+      );
+    }
+    els.suitcasePanel.appendChild(grid);
+  }
+
+  function buildHandGrid(hand, p) {
+    if (!hand.length) {
+      return el("div", { class: "muted", text: "Hand is empty." });
+    }
+    const playMode = isPlayPrompt(p);
+    const playableSet = new Set((p && p.playable_indices) || []);
+    const grid = el("div", { class: "card-grid" });
+    for (const card of hand) {
+      const canPlayNow = Boolean(playMode && playableSet.has(card.hand_index));
+      grid.appendChild(
+        makeCardElement(card, {
+          playable: canPlayNow,
+          disabled: Boolean(playMode && !canPlayNow),
+          note: card.unplayable_reason,
+          onClick: canPlayNow
+            ? () => {
+                if (p.kind === "play_or_bed") {
+                  submitAction({ action: "play", hand_index: card.hand_index });
+                } else {
+                  submitAction(card.hand_index);
+                }
+              }
+            : null,
+        })
+      );
+    }
+    return grid;
+  }
+
+  function renderHand(snap, forceShow = false) {
+    const p = snap.status === "waiting" ? snap.prompt : null;
+    if (!forceShow && isPlayPrompt(p)) {
+      els.handPanel.classList.add("hidden");
+      return;
+    }
+    els.handPanel.classList.remove("hidden");
+    els.handPanel.textContent = "";
+    const human = snap.players[snap.human_seat];
+    const hand = (human && human.hand) || [];
+
+    els.handPanel.appendChild(
+      el(
+        "div",
+        { class: "panel-title" },
+        el("span", {
+          text: `Your Hand (${hand.length} card${hand.length === 1 ? "" : "s"}) — Energy: ${human.energy}, Fun: ${human.fun}`,
+        })
+      )
+    );
+
+    els.handPanel.appendChild(buildHandGrid(hand, null));
+  }
+
+  function renderPlayers(snap) {
+    els.playersPanel.classList.remove("hidden");
+    els.playersPanel.textContent = "";
+    els.playersPanel.appendChild(
+      el("div", { class: "panel-title", text: "Players" })
+    );
+
+    const grid = el("div", { class: "players-grid" });
+    for (const player of snap.players) {
+      const box = el("div", {
+        class: `player-box${player.is_human ? " human" : ""}`,
+      });
+
+      const badges = el("div", { style: "display:flex; flex-wrap:wrap; gap:4px" });
+      if (player.is_human) badges.appendChild(el("span", { class: "pill accent", text: "YOU" }));
+      if (player.is_starting_player) {
+        badges.appendChild(el("span", { class: "pill", text: "1st Player" }));
+      }
+      badges.appendChild(
+        el("span", {
+          class: player.asleep ? "pill err" : "pill good",
+          text: player.asleep ? "Asleep" : "Awake",
+        })
+      );
+      if (player.skipped_turns > 0) {
+        badges.appendChild(
+          el("span", { class: "pill warn", text: `Skip: ${player.skipped_turns}` })
+        );
+      }
+
+      box.appendChild(
+        el(
+          "div",
+          { class: "player-header" },
+          el("strong", { text: player.name }),
+          badges
+        )
+      );
+
+      box.appendChild(
+        el(
+          "div",
+          { class: "card-stats" },
+          el("span", { class: "pill", text: `Fun: ${player.fun}` }),
+          el("span", {
+            class: "pill accent",
+            text: `Today Proj: ${formatSigned(player.projected_today_fun)}`,
+          }),
+          el("span", { class: "pill", text: `Energy: ${player.energy}` }),
+          el("span", { class: "pill", text: `Hand: ${player.hand_count}` })
+        )
+      );
+
+      if (player.character) {
+        box.appendChild(
+          el("div", {
+            class: "card-note",
+            style: "margin-top:4px",
+            text: `Character: ${player.character.title} — ${player.character.effect}`,
+          })
+        );
+      }
+
+      if (player.tomorrow_cards.length) {
+        box.appendChild(el("div", { class: "zone-label", text: "Active Tomorrow" }));
+        const row = el("div", { class: "played-row" });
+        for (const c of player.tomorrow_cards) {
+          const title = c.copied_from
+            ? `${c.title} (copied ${c.copied_from})`
+            : c.title;
+          row.appendChild(
+            el(
+              "div",
+              { class: "mini-card tomorrow" },
+              el("strong", { text: title }),
+              c.effect ? el("div", { class: "card-note", text: c.effect }) : null
+            )
+          );
+        }
+        box.appendChild(row);
+      }
+
+      box.appendChild(
+        el("div", { class: "zone-label", text: "Played Today (Left → Right)" })
+      );
+      if (!player.played_today.length) {
+        box.appendChild(el("div", { class: "muted", text: "None yet" }));
+      } else {
+        const row = el("div", { class: "played-row" });
+        for (const c of player.played_today) {
+          const title = c.copied_from
+            ? `${c.title} → ${c.copied_from}`
+            : c.title;
+          const tagsStr = (c.all_tags || []).join(", ");
+          const markersStr = (c.markers || []).join(" · ");
+          row.appendChild(
+            el(
+              "div",
+              { class: "mini-card" },
+              el("div", null, el("strong", { text: title }), ` (${c.current_fun} Fun)`),
+              tagsStr ? el("div", { class: "card-note", text: tagsStr }) : null,
+              markersStr ? el("div", { class: "card-note", text: markersStr }) : null
+            )
+          );
+        }
+        box.appendChild(row);
+      }
+
+      grid.appendChild(box);
+    }
+    els.playersPanel.appendChild(grid);
+  }
+
+  function renderDiscardPanel(snap) {
+    if (!state.showDiscard) {
+      els.discardPanel.classList.add("hidden");
+      return;
+    }
+    els.discardPanel.classList.remove("hidden");
+    els.discardPanel.textContent = "";
+    els.discardPanel.appendChild(
+      el("div", {
+        class: "panel-title",
+        text: `Discard Pile (${snap.discard_pile.length} cards, top last)`,
+      })
+    );
+    if (!snap.discard_pile.length) {
+      els.discardPanel.appendChild(
+        el("div", { class: "muted", text: "Discard pile is empty." })
+      );
+      return;
+    }
+    const row = el("div", { class: "played-row" });
+    for (const c of snap.discard_pile) {
+      row.appendChild(
+        el(
+          "div",
+          { class: "mini-card" },
+          el("strong", { text: c.title }),
+          el("div", {
+            class: "card-note",
+            text: `${(c.tags || []).join(", ")} · Cost ${c.printed_cost} · ${c.base_fun} Fun`,
+          })
+        )
+      );
+    }
+    els.discardPanel.appendChild(row);
+  }
+
+  function renderSummary(snap) {
+    if (!snap.last_day_summary) {
+      els.summaryPanel.classList.add("hidden");
+      return;
+    }
+    els.summaryPanel.classList.remove("hidden");
+    els.summaryPanel.textContent = "";
+    const sum = snap.last_day_summary;
+    els.summaryPanel.appendChild(
+      el("div", { class: "panel-title", text: `Last Day Summary (Day ${sum.day})` })
+    );
+    for (const p of sum.players) {
+      const cardsStr = p.cards.length
+        ? p.cards
+            .map(
+              (c) =>
+                `${c.title}${c.copied_from ? `→${c.copied_from}` : ""} (${c.fun >= 0 ? "+" : ""}${c.fun})`
+            )
+            .join(", ")
+        : "No cards played";
+      els.summaryPanel.appendChild(
+        el(
+          "div",
+          { style: "margin-bottom:6px" },
+          el("strong", {
+            text: `${p.name}: ${p.day_fun_delta >= 0 ? "+" : ""}${p.day_fun_delta} Fun (Total ${p.total_fun})`,
+          }),
+          el("div", { class: "card-note", text: cardsStr })
+        )
+      );
+    }
+  }
+
+  function renderLog(snap) {
+    els.logPanel.classList.remove("hidden");
+    const events = snap.events || [];
+    if (!events.length) {
+      if (state.lastEventId !== 0) {
+        state.lastEventId = 0;
+        els.logBox.textContent = "";
+      }
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    let appended = false;
+    for (const ev of events) {
+      if (ev.id > state.lastEventId) {
+        frag.appendChild(el("div", { class: "log-line", text: ev.text }));
+        state.lastEventId = ev.id;
+        appended = true;
+      }
+    }
+    if (appended) {
+      els.logBox.appendChild(frag);
+      els.logBox.scrollTop = els.logBox.scrollHeight;
+    }
+  }
+
+  function renderAll() {
+    document.body.classList.toggle("in-flight", state.inFlight);
+    const snap = state.snapshot;
+    if (!snap) {
+      els.promptBox.className = "panel prompt-box";
+      els.promptBox.textContent = "";
+      els.promptBox.appendChild(
+        el("div", { class: "panel-title", text: "Ready to Play" })
+      );
+      els.promptBox.appendChild(
+        el("div", {
+          text: "Choose your options above and click New Game to start.",
+        })
+      );
+      return;
+    }
+    renderStatusBar(snap);
+    renderPrompt(snap);
+    renderSuitcase(snap);
+    renderHand(snap);
+    renderPlayers(snap);
+    renderDiscardPanel(snap);
+    renderSummary(snap);
+    renderLog(snap);
+  }
+
+  async function init() {
+    els.btnNew.addEventListener("click", startNewGame);
+    try {
+      const cfg = await apiJson("/api/config");
+      els.cfgAi.textContent = "";
+      for (const preset of cfg.ai_presets) {
+        els.cfgAi.appendChild(
+          el("option", { value: preset.id, text: preset.label })
+        );
+      }
+    } catch (err) {
+      renderError(`Failed to load config: ${err.message}`);
+      return;
+    }
+    renderAll();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

@@ -20,11 +20,13 @@ class NewfangledTresFuteBehavior(CardBehavior):
         player: PlayerState,
         card: CardInstance,
     ) -> int:
-        unique_tags = {
-            tag
-            for played_card in player.played_today
-            for tag in played_card.tags
-        }
+        unique_tags: set[str] = set()
+        for played_card in player.played_today:
+            unique_tags.update(
+                played_card.definition.tags
+                if not played_card.markers
+                else played_card.tags
+            )
         return card.effective_base_fun + len(unique_tags)
 
 
@@ -37,24 +39,35 @@ class SevenWondersBehavior(CardBehavior):
         player: PlayerState,
         card: CardInstance,
     ) -> int:
-        player_index = game.players.index(player)
-        player_count = len(game.players)
-        own_board_games = sum(
-            "Board Game" in played_card.tags
-            for played_card in player.played_today
-        )
-        neighbours = (
-            game.players[(player_index - 1) % player_count],
-            game.players[(player_index + 1) % player_count],
-        )
-        more_than_both = all(
-            own_board_games
-            > sum(
-                "Board Game" in played_card.tags
-                for played_card in neighbour.played_today
-            )
-            for neighbour in neighbours
-        )
+        own_board_games = 0
+        for played_card in player.played_today:
+            if "Board Game" in (
+                played_card.definition.tags
+                if not played_card.markers
+                else played_card.tags
+            ):
+                own_board_games += 1
+        if own_board_games > 0:
+            player_index = game.players.index(player)
+            player_count = len(game.players)
+            more_than_both = True
+            for n_idx in (
+                (player_index - 1) % player_count,
+                (player_index + 1) % player_count,
+            ):
+                opp_bg = 0
+                for oc in game.players[n_idx].played_today:
+                    if "Board Game" in (
+                        oc.definition.tags if not oc.markers else oc.tags
+                    ):
+                        opp_bg += 1
+                        if opp_bg >= own_board_games:
+                            more_than_both = False
+                            break
+                if not more_than_both:
+                    break
+        else:
+            more_than_both = False
         return card.effective_base_fun + (4 if more_than_both else 0)
 
 

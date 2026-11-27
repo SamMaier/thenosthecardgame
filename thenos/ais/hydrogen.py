@@ -82,7 +82,11 @@ from thenos.cards.energy_effects import (
     SetEnergyForNextTagBehavior,
     TomorrowEnergyForTagBehavior,
 )
-from thenos.cards.events import PhotoShootBehavior, SingSongBehavior
+from thenos.cards.events import (
+    ChristmasNameDrawBehavior,
+    PhotoShootBehavior,
+    SingSongBehavior,
+)
 from thenos.cards.exercise import ChuckAFrisbeeBehavior
 from thenos.cards.food import BublyBehavior
 from thenos.cards.fun_effects import (
@@ -106,6 +110,7 @@ from thenos.cards.new_cards import BohnanzaBehavior
 from thenos.cards.relax import (
     CheesyPhoneGameBehavior,
     ClassicBookBehavior,
+    ColouringBehavior,
     FancyCraftBehavior,
     TanningBehavior,
     WildlifeSpottingBehavior,
@@ -121,6 +126,8 @@ if TYPE_CHECKING:
 
 
 _HYDROGEN_RESERVE_EVAL_CACHE: dict[tuple, float] = {}
+_HYDROGEN_SC_CHOICE_CACHE: dict[tuple, int] = {}
+_HYDROGEN_DISC_CHOICE_CACHE: dict[tuple, int] = {}
 _HYDROGEN_ISTANBUL_CACHE: dict[tuple, list[tuple[float, tuple[int, ...]]]] = {}
 _HYDROGEN_SIM_GAME_CLS: type | None = None
 _ALL_TAGS_CACHED: frozenset[str] | None = None
@@ -213,6 +220,7 @@ _PF_HAS_GENERIC_CARD_PLAY = 1 << 30
 _PF_HAS_FUN_VAL = 1 << 31
 _PF_HAS_PHOTO_SHOOT = 1 << 32
 _PF_HAS_GENERIC_TOM_PLAY = 1 << 33
+_PF_HAS_BLIND_QP = 1 << 34
 
 _MASK_TO_PACKED_CNT: tuple[int, ...] = tuple(
     sum(1 << (b << 3) for b in range(8) if (m & (1 << b))) for m in range(256)
@@ -278,6 +286,7 @@ _MF_NTH_TAG_MUL2 = 12
 _MF_NOS_BOOK = 13
 _MF_NEXT_CARD_ADD = 14
 _MF_ADE = 15
+_MF_CND = 16
 
 # Resolved active today_mod opcodes during score_played_today_fast
 _RMF_GENERIC = 1
@@ -798,6 +807,8 @@ class _HydrogenDefnMeta:
     fun_val_kind: int
     own_cost_mod_kind: int
     q_const_eligible: bool
+    q_syn_fast_ok: bool
+    hand_ctx_flags: int
     q_pre_base: float
     q_post_d1: tuple[float, ...]
     q_post_d0: tuple[float, ...]
@@ -848,6 +859,8 @@ def _compile_mod_fun(
         return (_MF_NTH_TAG_MUL2, beh.tag, frozenset(), 2, beh.ordinal)  # type: ignore[attr-defined]
     if bt is AfterDinnerEntertainmentBehavior:
         return (_MF_ADE, "", frozenset(), 2, 0)
+    if bt is ChristmasNameDrawBehavior:
+        return (_MF_CND, "", frozenset(), 2, 0)
     return (_MF_GENERIC, "", frozenset(), 0, 0)
 
 
@@ -1126,6 +1139,7 @@ def _build_defn_meta(
             _MF_NEXT_TAG_MUL2,
             _MF_NTH_TAG_MUL2,
             _MF_ADE,
+            _MF_CND,
             _MF_GENERIC,
         )
         or cm_kind
@@ -1406,7 +1420,36 @@ def _build_defn_meta(
             _HQ_FLOATING,
         )
     )
-    if q_const_ok:
+    q_syn_fast_ok = bool(
+        not q_const_ok
+        and tags_canonical
+        and target_canonical
+        and target_single_bit >= 0
+        and title != "Istanbul"
+        and q_sleep_late != 2
+        and defn.cost < 8
+        and prof.conditional_energy_gain <= 0
+        and c_qc
+        in (
+            _CQ_NONE,
+            _CQ_GROUP_DINNER,
+            _CQ_BOUGIE_COFFEE_MACHINE,
+            _CQ_CHEESY_PHONE_GAME,
+        )
+        and q_syn in (_QSYN_MULTI, _QSYN_TOMORROW, _QSYN_SINGLE)
+        and q_glob == _QGLOB_NONE
+        and h_qc
+        in (
+            _HQ_NONE,
+            _HQ_JOHNNY_APPLESEED,
+            _HQ_DOXOLOGY,
+            _HQ_SUNRISE,
+            _HQ_EVENING_CHAT,
+            _HQ_PAINT,
+            _HQ_FLOATING,
+        )
+    )
+    if q_const_ok or q_syn_fast_ok:
         q_pre_v = (
             (float(defn.base_fun) + prof.immediate_fun_gain * 1.15)
             - defn.cost * 0.78
@@ -1469,6 +1512,12 @@ def _build_defn_meta(
         q_pre_v = 0.0
         q_post_d1_t = ()
         q_post_d0_t = ()
+
+    hand_ctx_f = (
+        (1 if defn.cost <= 1 else 0)
+        | (2 if (title in _DUMP_HELPER_TITLES) else 0)
+        | (4 if can_esup_h else 0)
+    )
 
     is_pure_comm_val = bool(
         tags_canonical
@@ -1688,6 +1737,8 @@ def _build_defn_meta(
         fun_val_kind=fv_kind,
         own_cost_mod_kind=ocm_kind,
         q_const_eligible=q_const_ok,
+        q_syn_fast_ok=q_syn_fast_ok,
+        hand_ctx_flags=hand_ctx_f,
         q_pre_base=q_pre_v,
         q_post_d1=q_post_d1_t,
         q_post_d0=q_post_d0_t,
@@ -1695,6 +1746,7 @@ def _build_defn_meta(
 
 
 _ALL_CANONICAL_META_TAGS_OK: bool = True
+_RELAX_EXTRA_TAGS: frozenset[str] = frozenset({"Relax"})
 
 
 def _ensure_hydrogen_caches() -> None:
@@ -1962,17 +2014,23 @@ def _build_w_arr_only(player: PlayerState) -> tuple[list[float], int]:
     w_arr = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     w_mask = 0
     for tc in player.tomorrow_cards:
-        for b, d in meta_by_slug[tc.definition.slug].wanted_idx_tom_deltas:
-            w_arr[b] += d
-            w_mask |= 1 << b
+        td = meta_by_slug[tc.definition.slug].wanted_idx_tom_deltas
+        if td:
+            for b, d in td:
+                w_arr[b] += d
+                w_mask |= 1 << b
     for pc in player.played_today:
-        for b, d in meta_by_slug[pc.definition.slug].wanted_idx_played_deltas:
-            w_arr[b] += d
-            w_mask |= 1 << b
+        pd = meta_by_slug[pc.definition.slug].wanted_idx_played_deltas
+        if pd:
+            for b, d in pd:
+                w_arr[b] += d
+                w_mask |= 1 << b
     for hc in player.hand:
-        for b, d in meta_by_slug[hc.definition.slug].wanted_idx_hand_deltas:
-            w_arr[b] += d
-            w_mask |= 1 << b
+        hd = meta_by_slug[hc.definition.slug].wanted_idx_hand_deltas
+        if hd:
+            for b, d in hd:
+                w_arr[b] += d
+                w_mask |= 1 << b
     return w_arr, w_mask
 
 
@@ -1981,6 +2039,7 @@ def _build_wanted_and_ctx(
     is_canon: bool = False,
     *,
     _build_dict: bool = True,
+    _plain_zones: bool = False,
 ) -> tuple[dict[str, float], _QuickZoneCtx]:
     """Fused single-pass `_wanted_tags_for_player_fast` + `_build_quick_zone_ctx`."""
     meta_by_slug = _HYDROGEN_META_BY_SLUG
@@ -1999,86 +2058,139 @@ def _build_wanted_and_ctx(
         and len(hand) < 250
         and len(played_today) < 250
     ):
-        w0 = w1 = w2 = w3 = w4 = w5 = w6 = w7 = 0.0
         w_arr = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         w_mask = 0
-        arr_ok = True
         t_m1 = 0
-        if tom_cards:
-            for tc in tom_cards:
-                if tc.markers:
-                    arr_ok = False
-                    break
-                meta = meta_by_slug[tc.definition.slug]
-                for b, d in meta.wanted_idx_tom_deltas:
-                    w_arr[b] += d
-                    w_mask |= 1 << b
-                t_m1 |= meta.tag_mask
         p_m1 = 0
         p_cnts = 0
         p_tom_e = 0
-        if arr_ok and played_today:
-            for pc in played_today:
-                pm = pc.markers
-                if not pm:
-                    meta = meta_by_slug[pc.definition.slug]
-                    for b, d in meta.wanted_idx_played_deltas:
-                        w_arr[b] += d
-                        w_mask |= 1 << b
-                    p_m1 |= meta.tag_mask
-                    p_cnts += meta.tag_packed_cnt
-                    if not pc.is_tomorrow and meta.played_tom_esup:
-                        p_tom_e += meta.played_tom_esup
-                elif "_copied_definition" not in pm:
-                    meta = meta_by_slug[pc.definition.slug]
-                    for b, d in meta.wanted_idx_played_deltas:
-                        w_arr[b] += d
-                        w_mask |= 1 << b
-                    if "_all_tags" in pm and pm["_all_tags"]:
-                        p_m1 |= _ALL_TAGS_BITMASK
-                        p_cnts += _ALL_TAGS_PACKED_CNT
-                    elif "_extra_tags" in pm and pm["_extra_tags"]:
-                        cmask, ok = _tags_to_mask(pc.tags)
-                        if not ok:
-                            arr_ok = False
-                            break
-                        p_m1 |= cmask
-                        p_cnts += _MASK_TO_PACKED_CNT[cmask]
-                    else:
-                        p_m1 |= meta.tag_mask
-                        p_cnts += meta.tag_packed_cnt
-                    if not pc.is_tomorrow and meta.played_tom_esup:
-                        p_tom_e += meta.played_tom_esup
-                else:
-                    arr_ok = False
-                    break
         h_m1 = 0
         h_m2 = 0
         h_cnts = 0
         cheap_cnt = 0
         has_dump = False
         has_h_esup = False
-        if arr_ok and hand:
-            for hc in hand:
-                hm = hc.markers
-                if not hm or _is_plain_hand_markers(hm):
+        if _plain_zones:
+            arr_ok = True
+            if tom_cards:
+                for tc in tom_cards:
+                    meta = meta_by_slug[tc.definition.slug]
+                    td = meta.wanted_idx_tom_deltas
+                    if td:
+                        for b, d in td:
+                            w_arr[b] += d
+                            w_mask |= 1 << b
+                    t_m1 |= meta.tag_mask
+            if played_today:
+                for pc in played_today:
+                    meta = meta_by_slug[pc.definition.slug]
+                    pd = meta.wanted_idx_played_deltas
+                    if pd:
+                        for b, d in pd:
+                            w_arr[b] += d
+                            w_mask |= 1 << b
+                    p_m1 |= meta.tag_mask
+                    p_cnts += meta.tag_packed_cnt
+                    if meta.played_tom_esup:
+                        p_tom_e += meta.played_tom_esup
+            if hand:
+                for hc in hand:
                     meta = meta_by_slug[hc.definition.slug]
-                    for b, d in meta.wanted_idx_hand_deltas:
-                        w_arr[b] += d
-                        w_mask |= 1 << b
+                    hd = meta.wanted_idx_hand_deltas
+                    if hd:
+                        for b, d in hd:
+                            w_arr[b] += d
+                            w_mask |= 1 << b
                     cmask = meta.tag_mask
                     h_m2 |= h_m1 & cmask
                     h_m1 |= cmask
                     h_cnts += meta.tag_packed_cnt
-                    if meta.cost <= 1:
-                        cheap_cnt += 1
-                    if meta.is_dump_helper:
-                        has_dump = True
-                    if meta.can_give_esup_hand:
-                        has_h_esup = True
-                else:
-                    arr_ok = False
-                    break
+                    hcf = meta.hand_ctx_flags
+                    if hcf:
+                        if hcf & 1:
+                            cheap_cnt += 1
+                        if hcf & 2:
+                            has_dump = True
+                        if hcf & 4:
+                            has_h_esup = True
+        else:
+            arr_ok = True
+            if tom_cards:
+                for tc in tom_cards:
+                    if tc.markers:
+                        arr_ok = False
+                        break
+                    meta = meta_by_slug[tc.definition.slug]
+                    td = meta.wanted_idx_tom_deltas
+                    if td:
+                        for b, d in td:
+                            w_arr[b] += d
+                            w_mask |= 1 << b
+                    t_m1 |= meta.tag_mask
+            if arr_ok and played_today:
+                for pc in played_today:
+                    pm = pc.markers
+                    if not pm:
+                        meta = meta_by_slug[pc.definition.slug]
+                        pd = meta.wanted_idx_played_deltas
+                        if pd:
+                            for b, d in pd:
+                                w_arr[b] += d
+                                w_mask |= 1 << b
+                        p_m1 |= meta.tag_mask
+                        p_cnts += meta.tag_packed_cnt
+                        if not pc.is_tomorrow and meta.played_tom_esup:
+                            p_tom_e += meta.played_tom_esup
+                    elif "_copied_definition" not in pm:
+                        meta = meta_by_slug[pc.definition.slug]
+                        pd = meta.wanted_idx_played_deltas
+                        if pd:
+                            for b, d in pd:
+                                w_arr[b] += d
+                                w_mask |= 1 << b
+                        if "_all_tags" in pm and pm["_all_tags"]:
+                            p_m1 |= _ALL_TAGS_BITMASK
+                            p_cnts += _ALL_TAGS_PACKED_CNT
+                        elif "_extra_tags" in pm and pm["_extra_tags"]:
+                            cmask, ok = _tags_to_mask(pc.tags)
+                            if not ok:
+                                arr_ok = False
+                                break
+                            p_m1 |= cmask
+                            p_cnts += _MASK_TO_PACKED_CNT[cmask]
+                        else:
+                            p_m1 |= meta.tag_mask
+                            p_cnts += meta.tag_packed_cnt
+                        if not pc.is_tomorrow and meta.played_tom_esup:
+                            p_tom_e += meta.played_tom_esup
+                    else:
+                        arr_ok = False
+                        break
+            if arr_ok and hand:
+                for hc in hand:
+                    hm = hc.markers
+                    if not hm or _is_plain_hand_markers(hm):
+                        meta = meta_by_slug[hc.definition.slug]
+                        hd = meta.wanted_idx_hand_deltas
+                        if hd:
+                            for b, d in hd:
+                                w_arr[b] += d
+                                w_mask |= 1 << b
+                        cmask = meta.tag_mask
+                        h_m2 |= h_m1 & cmask
+                        h_m1 |= cmask
+                        h_cnts += meta.tag_packed_cnt
+                        hcf = meta.hand_ctx_flags
+                        if hcf:
+                            if hcf & 1:
+                                cheap_cnt += 1
+                            if hcf & 2:
+                                has_dump = True
+                            if hcf & 4:
+                                has_h_esup = True
+                    else:
+                        arr_ok = False
+                        break
         if arr_ok:
             if not _build_dict or w_mask == 0:
                 weights_fast: dict[str, float] = _EMPTY_WANTED_SENTINEL if not _build_dict else {}
@@ -2884,6 +2996,66 @@ def _eval_q_const_with_arr(
     return val_q
 
 
+def _eval_q_syn_with_ctx(
+    meta: _HydrogenDefnMeta,
+    ctx: _QuickZoneCtx,
+    days_left: int,
+    in_hand: bool,
+) -> float:
+    """Evaluate quick desirability for single-tag scaler canonical cards using `_QuickZoneCtx`."""
+    val_q = meta.q_pre_base
+    w_mask = ctx.w_mask
+    cmask = meta.tag_mask
+    if w_mask & cmask:
+        w_arr = ctx.w_arr  # type: ignore[assignment]
+        tm_q = 0.0
+        if meta.cost <= 1:
+            for b_q in meta.sorted_tag_bits:
+                wq = w_arr[b_q]
+                if wq != 0.0:
+                    tm_q += wq * 0.78
+                    if wq > 0.0:
+                        tm_q += 0.38 * (wq if wq < 2.5 else 2.5)
+        else:
+            for b_q in meta.sorted_tag_bits:
+                wq = w_arr[b_q]
+                if wq != 0.0:
+                    tm_q += wq * 0.78
+        if meta.must_play_first and tm_q > 0.0:
+            tm_q *= 0.30
+        val_q += tm_q
+    qsyn = meta.quick_syn_kind
+    tmask = meta.target_mask
+    if qsyn == _QSYN_MULTI:
+        sh = meta.target_single_bit << 3
+        m_h = (ctx.hand_tag_cnts >> sh) & 0xFF
+        m_p = (ctx.played_tag_cnts >> sh) & 0xFF
+        if in_hand and (cmask & tmask):
+            m_h -= 1
+        future_factor = (days_left if days_left < 3 else 3) * 0.50 * meta.tag_abundance_target
+        val_q += (m_h * 0.95 + m_p * 0.50 + future_factor) * meta.signed_match_benefit
+    elif qsyn == _QSYN_TOMORROW:
+        if days_left >= 1:
+            m_h = (ctx.hand_tag_cnts >> (meta.target_single_bit << 3)) & 0xFF
+            if in_hand and (cmask & tmask):
+                m_h -= 1
+            val_q += (
+                m_h * 0.65 + 0.45 * meta.tag_abundance_target
+            ) * meta.signed_match_benefit
+    else:
+        has_m = (
+            bool(tmask & ((ctx.hand_mask_1 & ~cmask) | ctx.hand_mask_2))
+            if in_hand
+            else bool(tmask & ctx.hand_mask_1)
+        )
+        val_q += meta.signed_match_benefit * (
+            0.78 if has_m else 0.25 * meta.tag_abundance_target
+        )
+    for pt in (meta.q_post_d0 if days_left <= 0 else meta.q_post_d1):
+        val_q += pt
+    return val_q
+
+
 def _hydrogen_quick_card_desirability(
     game: Game,
     player_index: int,
@@ -2960,6 +3132,18 @@ def _hydrogen_quick_card_desirability(
             for pt in (meta.q_post_d0 if is_day6 else meta.q_post_d1):
                 val_q += pt
             return val_q
+        if (
+            meta.q_syn_fast_ok
+            and cost == meta.cost
+            and _in_hand is not None
+            and _ctx is not None
+            and _ctx.all_canonical
+            and wanted_tags is _ctx.wanted_ref
+            and _ctx.w_arr is not None
+        ):
+            return _eval_q_syn_with_ctx(
+                meta, _ctx, DAY_COUNT - game.day, _in_hand
+            )
         if not meta.q_early_flags and not meta.q_late_flags and meta.h_qcode == _HQ_NONE:
             val_q = (meta.q_fun_term - cost * 0.78) + meta.q_imm_e_term
             if _ctx is not None and wanted_tags is _ctx.wanted_ref:
@@ -4194,6 +4378,17 @@ def _select_bohnanza_discards_fast(
 
     def _compute_affordable_hand() -> list[tuple[CardInstance, str]]:
         p_e = player.energy
+        if not hand:
+            return []
+        if type(sim) is _HYDROGEN_SIM_GAME_CLS:
+            h_costs = sim.cards_energy_costs(  # type: ignore[attr-defined]
+                player_index, hand, _not_in_played=True
+            )
+            return [
+                (hc, hc.title)
+                for hc, h_cost in zip(hand, h_costs)
+                if h_cost <= p_e
+            ]
         out_h: list[tuple[CardInstance, str]] = []
         for hc in hand:
             if sim.energy_cost(player_index, hc) <= p_e:
@@ -4478,16 +4673,49 @@ def _evaluate_istanbul_discards_fast(
             if cached is not None:
                 return cached
 
-    if not live_player.played_today:
-        return [(0.0, ())]
-
-    sim = _hydrogen_copy_game_for_play(game, player_index)
-    if getattr(sim, "_played_items_shared", False):
-        sim._unshare_played_items()  # type: ignore[attr-defined]
-    player = sim.players[player_index]
-    source_card = player.played_today[-1] if player.played_today else None
-    if source_card is None:
-        return [(0.0, ())]
+    is_hsim_in = type(game) is _HYDROGEN_SIM_GAME_CLS
+    is_can_in = is_hsim_in and game._all_canonical_defs  # type: ignore[attr-defined]
+    no_copy_fast = (
+        is_can_in
+        and game.stats is _get_shared_sim_stats()
+        and not (game._shared_opp_mask & (1 << player_index))  # type: ignore[attr-defined]
+        and not (
+            game._p_flags[player_index]  # type: ignore[attr-defined]
+            & (_PF_ALL_TAGS | _PF_MAY_HAVE_TAG_MARKERS)
+        )
+        and all(
+            not c.markers
+            and not (
+                (cm_i := meta_by_slug[c.definition.slug]).after_all_tags
+                or cm_i.has_granted_after_tags
+            )
+            for c in options
+        )
+    )
+    if no_copy_fast:
+        sim = game
+        player = sim.players[player_index]
+        source_card = player.played_today[-1] if player.played_today else None
+        if source_card is None:
+            return [(0.0, ())]
+        sim_opts = list(options)
+    else:
+        sim = _hydrogen_copy_game_for_play(game, player_index)
+        if getattr(sim, "_played_items_shared", False):
+            sim._unshare_played_items()  # type: ignore[attr-defined]
+        player = sim.players[player_index]
+        source_card = player.played_today[-1] if player.played_today else None
+        if source_card is None:
+            return [(0.0, ())]
+        sim_opts = [
+            CardInstance(
+                c.instance_id,
+                c.definition,
+                c.is_tomorrow,
+                dict(c.markers) if c.markers else {},
+            )
+            for c in options
+        ]
 
     raw_e_per = _istanbul_energy_per_discard(source_card)
     allows_e = raw_e_per > 0 and _allows_energy_gain_today(
@@ -4498,17 +4726,7 @@ def _evaluate_istanbul_discards_fast(
     days_left = DAY_COUNT - sim.day
     wanted_tags = _wanted_tags_for_player_fast(player)
 
-    sim_opts = [
-        CardInstance(
-            c.instance_id,
-            c.definition,
-            c.is_tomorrow,
-            dict(c.markers) if c.markers else {},
-        )
-        for c in options
-    ]
-
-    is_hsim = type(sim) is _HYDROGEN_SIM_GAME_CLS
+    is_hsim = is_hsim_in if no_copy_fast else (type(sim) is _HYDROGEN_SIM_GAME_CLS)
     if not is_hsim or (
         sim._p_flags[player_index] & (_PF_ALL_TAGS | _PF_MAY_HAVE_TAG_MARKERS)
     ):
@@ -4597,17 +4815,38 @@ def _evaluate_istanbul_discards_fast(
 
     orig_hand = player.hand
     sim_hand = list(sim_opts)
+    orig_pf_saved = sim._p_flags[player_index] if is_hsim else 0  # type: ignore[attr-defined]
     if is_hsim:
         sim._recompute_player_flags(player_index)  # type: ignore[attr-defined]
     try:
-        player.energy = 0
-        player.hand = neutral_pair
-        if is_hsim:
-            base_prior_fun = sim.score_played_today_fast(player_index)[0]  # type: ignore[attr-defined]
-        else:
-            base_prior_fun = sum(
-                sim.card_fun(player_index, pc) for pc in orig_played
+        orig_pf_base = sim._p_flags[player_index] if is_hsim else 0  # type: ignore[attr-defined]
+        plain_board_eval_ok = (
+            is_hsim
+            and (is_can_in if no_copy_fast else sim._all_canonical_defs)  # type: ignore[attr-defined]
+            and sim.daily_condition is None
+            and char is None
+            and not (
+                orig_pf_base
+                & (
+                    _PF_ALL_TAGS
+                    | _PF_HAS_FUN_MOD
+                    | _PF_HAS_TOM_FUN_MOD
+                    | _PF_HAS_COPIED
+                    | _PF_HAS_FUN_VAL
+                    | _PF_MAY_HAVE_TAG_MARKERS
+                )
             )
+        )
+        base_prior_fun: int | None = None
+        if not plain_board_eval_ok:
+            player.energy = 0
+            player.hand = neutral_pair
+            if is_hsim:
+                base_prior_fun = sim.score_played_today_fast(player_index)[0]  # type: ignore[attr-defined]
+            else:
+                base_prior_fun = sum(
+                    sim.card_fun(player_index, pc) for pc in orig_played
+                )
 
         player.hand = sim_hand
         player.energy = eff_start_energy
@@ -4623,13 +4862,20 @@ def _evaluate_istanbul_discards_fast(
         )
 
         for idx_opt, c in enumerate(sim_opts):
-            c_meta = _get_card_meta(c)
+            c_m = c.markers
+            if is_hsim and (is_can_in if no_copy_fast else sim._all_canonical_defs) and (  # type: ignore[attr-defined]
+                not c_m or "_copied_definition" not in c_m
+            ):
+                c_meta = meta_by_slug[c.definition.slug]
+                title = c_meta.title
+            else:
+                c_meta = _get_card_meta(c)
+                title = (
+                    _effective_card_title(c)
+                    if (c_m and "_copied_definition" in c_m)
+                    else c_meta.title
+                )
             prof = c_meta.prof
-            title = (
-                _effective_card_title(c)
-                if (c.markers and "_copied_definition" in c.markers)
-                else c_meta.title
-            )
             player.hand = sim_hand
             player.energy = eff_start_energy
             can_p = (
@@ -4648,82 +4894,101 @@ def _evaluate_istanbul_discards_fast(
                 sim, player_index, c, wanted_tags, cost=cost_c, prof=prof
             )
 
-            had_all_tags = "_all_tags" in c.markers
-            had_extra_tags = "_extra_tags" in c.markers
-            orig_extra_tags = (
-                c.markers.get("_extra_tags") if had_extra_tags else None
-            )
-            orig_pf = sim._p_flags[player_index] if is_hsim else 0  # type: ignore[attr-defined]
-            player.played_today.append(c)
-            if is_hsim:
-                extra_pf = c_meta.played_board_flags
-                if c.markers and "_copied_definition" in c.markers:
-                    extra_pf |= _PF_HAS_COPIED
-                sim._p_flags[player_index] = orig_pf | extra_pf  # type: ignore[attr-defined]
             own_fun = 0
-            try:
-                player.energy = 0
-                player.hand = neutral_pair
-                if is_hsim and title not in {"Wakesurf", "Drop a Ski"}:
-                    if no_hand_size_played:
-                        player.hand = []
-                        total_with_c = sim.score_played_today_fast(player_index)[0]  # type: ignore[attr-defined]
-                        if title == "Wingspan":
+            if (
+                plain_board_eval_ok
+                and not c.is_tomorrow
+                and not c_m
+                and not c_meta.has_fun_mod
+                and not c_meta.has_fun_val
+                and not c_meta.after_all_tags
+                and not c_meta.has_granted_after_tags
+                and title != "Wakesurf"
+                and title != "Drop a Ski"
+                and title != "Wingspan"
+            ):
+                base_board_fun = float(c_meta.base_fun)
+                c_mult = future_mult
+            else:
+                if base_prior_fun is None:
+                    player.energy = 0
+                    player.hand = neutral_pair
+                    base_prior_fun = sim.score_played_today_fast(player_index)[0]  # type: ignore[attr-defined]
+                had_all_tags = "_all_tags" in c_m
+                had_extra_tags = "_extra_tags" in c_m
+                orig_extra_tags = (
+                    c_m.get("_extra_tags") if had_extra_tags else None
+                )
+                orig_pf = sim._p_flags[player_index] if is_hsim else 0  # type: ignore[attr-defined]
+                player.played_today.append(c)
+                if is_hsim:
+                    extra_pf = c_meta.played_board_flags
+                    if c_m and "_copied_definition" in c_m:
+                        extra_pf |= _PF_HAS_COPIED
+                    sim._p_flags[player_index] = orig_pf | extra_pf  # type: ignore[attr-defined]
+                try:
+                    player.energy = 0
+                    player.hand = neutral_pair
+                    if is_hsim and title not in {"Wakesurf", "Drop a Ski"}:
+                        if no_hand_size_played:
+                            player.hand = []
+                            total_with_c = sim.score_played_today_fast(player_index)[0]  # type: ignore[attr-defined]
+                            if title == "Wingspan":
+                                own_fun = sim.card_fun(player_index, c)
+                            base_board_fun = float(total_with_c - base_prior_fun)
+                        else:
+                            total_np = sim.score_played_today_fast(player_index)[0]  # type: ignore[attr-defined]
+                            own_np = sim.card_fun(player_index, c)
+                            prior_delta = (total_np - own_np) - base_prior_fun
+                            player.hand = []
                             own_fun = sim.card_fun(player_index, c)
-                        base_board_fun = float(total_with_c - base_prior_fun)
+                            base_board_fun = float(own_fun + prior_delta)
+                        c_mult = (
+                            0.0
+                            if (
+                                char is not None
+                                and char.zero_fun_tag
+                                and char.zero_fun_tag in c.tags
+                            )
+                            else future_mult
+                        )
                     else:
-                        total_np = sim.score_played_today_fast(player_index)[0]  # type: ignore[attr-defined]
-                        own_np = sim.card_fun(player_index, c)
-                        prior_delta = (total_np - own_np) - base_prior_fun
-                        player.hand = []
+                        prior_delta = (
+                            sum(sim.card_fun(player_index, pc) for pc in orig_played)
+                            - base_prior_fun
+                        )
+                        c_mult = (
+                            0.0
+                            if (
+                                char is not None
+                                and char.zero_fun_tag
+                                and char.zero_fun_tag in c.tags
+                            )
+                            else future_mult
+                        )
+                        if title not in {"Wakesurf", "Drop a Ski"}:
+                            player.hand = []
                         own_fun = sim.card_fun(player_index, c)
                         base_board_fun = float(own_fun + prior_delta)
-                    c_mult = (
-                        0.0
-                        if (
-                            char is not None
-                            and char.zero_fun_tag
-                            and char.zero_fun_tag in c.tags
-                        )
-                        else future_mult
-                    )
-                else:
-                    prior_delta = (
-                        sum(sim.card_fun(player_index, pc) for pc in orig_played)
-                        - base_prior_fun
-                    )
-                    c_mult = (
-                        0.0
-                        if (
-                            char is not None
-                            and char.zero_fun_tag
-                            and char.zero_fun_tag in c.tags
-                        )
-                        else future_mult
-                    )
-                    if title not in {"Wakesurf", "Drop a Ski"}:
-                        player.hand = []
-                    own_fun = sim.card_fun(player_index, c)
-                    base_board_fun = float(own_fun + prior_delta)
-            finally:
-                player.played_today.pop()
-                if is_hsim:
-                    sim._p_flags[player_index] = orig_pf  # type: ignore[attr-defined]
-                if not had_all_tags:
-                    c.markers.pop("_all_tags", None)
-                if had_extra_tags:
-                    c.markers["_extra_tags"] = orig_extra_tags
-                else:
-                    c.markers.pop("_extra_tags", None)
-                if (
-                    not is_hsim
-                    or (orig_pf & _PF_ALL_TAGS)
-                    or c_meta.after_all_tags
-                    or c_meta.has_granted_after_tags
-                    or had_all_tags
-                    or had_extra_tags
-                ):
-                    sim._sync_played_today_tags(player)
+                finally:
+                    player.played_today.pop()
+                    if is_hsim:
+                        sim._p_flags[player_index] = orig_pf  # type: ignore[attr-defined]
+                    if not had_all_tags:
+                        c_m.pop("_all_tags", None)
+                    if had_extra_tags:
+                        c_m["_extra_tags"] = orig_extra_tags
+                    else:
+                        c_m.pop("_extra_tags", None)
+                    if (
+                        not is_hsim
+                        or (orig_pf & _PF_ALL_TAGS)
+                        or c_meta.after_all_tags
+                        or c_meta.has_granted_after_tags
+                        or had_all_tags
+                        or had_extra_tags
+                    ):
+                        sim._sync_played_today_tags(player)
 
             imm_fun_bonus = (
                 float(own_fun)
@@ -4803,6 +5068,8 @@ def _evaluate_istanbul_discards_fast(
     finally:
         player.hand = orig_hand
         player.energy = orig_energy
+        if no_copy_fast:
+            sim._p_flags[player_index] = orig_pf_saved  # type: ignore[attr-defined]
 
     relax_played_cnt = sum(1 for pc in orig_played if "Relax" in pc.tags)
     outdoors_played_cnt = sum(1 for pc in orig_played if "Outdoors" in pc.tags)
@@ -4842,12 +5109,6 @@ def _evaluate_istanbul_discards_fast(
         else:
             static_ramp.append(p.immediate_energy_gain)
             ramp_mode.append(0)
-
-    def ramp_gain_for(idx_i: int, cur_e: int, rem_cards: int) -> int:
-        if ramp_mode[idx_i] == 0:
-            return static_ramp[idx_i]
-        ce = cur_e - costs[idx_i]
-        return ce if ce > 0 else 0
 
     # Integer codes: 0=other, 1=Kayak, 2=Decaf, 3=Bubly, 4=Wrestle, 6=Wakesurf, 7=DropASki, 8=Pudding
     ist_kinds: list[int] = []
@@ -4897,40 +5158,42 @@ def _evaluate_istanbul_discards_fast(
                     seen_tuples.add(cand)
                     candidate_tuples.append(cand)
 
-        for k in range(n + 1):
-            e_k = eff_start_energy + k * e_per
-            m_kept = n - k
+        if e_per == 0:
             extra_ramp = 0
             for i in range(n):
-                if can_plays[i] and costs[i] <= e_k:
-                    rg = ramp_gain_for(i, e_k, m_kept)
+                if can_plays[i] and costs[i] <= eff_start_energy:
+                    rg = (
+                        static_ramp[i]
+                        if ramp_mode[i] == 0
+                        else ((eff_start_energy - costs[i]) if eff_start_energy > costs[i] else 0)
+                    )
                     if rg > costs[i]:
                         extra_ramp += rg - costs[i]
-            reach_e = e_k + extra_ramp
-            bubly_k = not prior_gave_energy and k > 0 and e_per > 0
-
-            base_p_k: list[float] = [0.0] * n
-            reach_ok: list[bool] = [False] * n
+            reach_e = eff_start_energy + extra_ramp
+            base_p_k = [0.0] * n
+            reach_ok = [False] * n
             for i in range(n):
                 if can_plays[i] and costs[i] <= reach_e:
                     reach_ok[i] = True
-                    rg = ramp_gain_for(i, e_k, m_kept)
+                    rg = (
+                        static_ramp[i]
+                        if ramp_mode[i] == 0
+                        else ((eff_start_energy - costs[i]) if eff_start_energy > costs[i] else 0)
+                    )
                     c_i = costs[i]
                     net_e_bonus = (rg - c_i) * 1.15 if rg > c_i else 0.0
                     ik = ist_kinds[i]
                     extra_sink = 0.0
                     if ik == 1:
-                        rem_k = e_k - c_i
+                        rem_k = eff_start_energy - c_i
                         if rem_k > 0:
                             extra_sink = (rem_k if rem_k < 8 else 8) * 0.85 * card_mults[i]
                     elif ik == 2:
-                        rem_k = e_k - c_i
+                        rem_k = eff_start_energy - c_i
                         if rem_k > 0:
                             extra_sink = (rem_k if rem_k < 8 else 8) * 0.80 * card_mults[i]
-                    elif ik == 3 and bubly_k:
-                        extra_sink = 2.0 * card_mults[i]
                     base_p_k[i] = gross_play_vals[i] + extra_sink + net_e_bonus
-
+            ordered_by_w = []
             for cost_w in (0.18, 0.52, 1.05):
                 r_keys = [
                     (
@@ -4942,11 +5205,71 @@ def _evaluate_istanbul_discards_fast(
                     else unreach_vals[i]
                     for i in range(n)
                 ]
-                ordered = sorted(n_range, key=r_keys.__getitem__)
-                cand_k = tuple(sorted(ordered[:k]))
-                if cand_k not in seen_tuples:
-                    seen_tuples.add(cand_k)
-                    candidate_tuples.append(cand_k)
+                ordered_by_w.append(sorted(n_range, key=r_keys.__getitem__))
+            for k in range(n + 1):
+                for ord_w in ordered_by_w:
+                    cand_k = tuple(sorted(ord_w[:k]))
+                    if cand_k not in seen_tuples:
+                        seen_tuples.add(cand_k)
+                        candidate_tuples.append(cand_k)
+        else:
+            for k in range(n + 1):
+                e_k = eff_start_energy + k * e_per
+                extra_ramp = 0
+                for i in range(n):
+                    if can_plays[i] and costs[i] <= e_k:
+                        rg = (
+                            static_ramp[i]
+                            if ramp_mode[i] == 0
+                            else ((e_k - costs[i]) if e_k > costs[i] else 0)
+                        )
+                        if rg > costs[i]:
+                            extra_ramp += rg - costs[i]
+                reach_e = e_k + extra_ramp
+                bubly_k = not prior_gave_energy and k > 0 and e_per > 0
+
+                base_p_k = [0.0] * n
+                reach_ok = [False] * n
+                for i in range(n):
+                    if can_plays[i] and costs[i] <= reach_e:
+                        reach_ok[i] = True
+                        rg = (
+                            static_ramp[i]
+                            if ramp_mode[i] == 0
+                            else ((e_k - costs[i]) if e_k > costs[i] else 0)
+                        )
+                        c_i = costs[i]
+                        net_e_bonus = (rg - c_i) * 1.15 if rg > c_i else 0.0
+                        ik = ist_kinds[i]
+                        extra_sink = 0.0
+                        if ik == 1:
+                            rem_k = e_k - c_i
+                            if rem_k > 0:
+                                extra_sink = (rem_k if rem_k < 8 else 8) * 0.85 * card_mults[i]
+                        elif ik == 2:
+                            rem_k = e_k - c_i
+                            if rem_k > 0:
+                                extra_sink = (rem_k if rem_k < 8 else 8) * 0.80 * card_mults[i]
+                        elif ik == 3 and bubly_k:
+                            extra_sink = 2.0 * card_mults[i]
+                        base_p_k[i] = gross_play_vals[i] + extra_sink + net_e_bonus
+
+                for cost_w in (0.18, 0.52, 1.05):
+                    r_keys = [
+                        (
+                            hold_75[i]
+                            if hold_75[i] > (pv := base_p_k[i] - costs[i] * cost_w)
+                            else pv
+                        )
+                        if reach_ok[i]
+                        else unreach_vals[i]
+                        for i in range(n)
+                    ]
+                    ordered = sorted(n_range, key=r_keys.__getitem__)
+                    cand_k = tuple(sorted(ordered[:k]))
+                    if cand_k not in seen_tuples:
+                        seen_tuples.add(cand_k)
+                        candidate_tuples.append(cand_k)
 
     slot_weights = (1.0, 0.92, 0.50, 0.25)
     is_kd = [ik == 1 or ik == 2 for ik in ist_kinds]
@@ -4972,16 +5295,23 @@ def _evaluate_istanbul_discards_fast(
     base_eff_vals = [base_net_vals[j] * inv_costs[j] for j in range(n)]
     sorted_eff_by_k: list[list[int]] = []
     sorted_peak_by_k: list[list[int]] = []
+    same_ord_by_k: list[bool] = []
+    s_eff: list[int] = []
+    s_peak: list[int] = []
+    s_same = True
     if len(all_playable) <= 1:
         for _ in range(n + 1):
             sorted_eff_by_k.append(all_playable)
             sorted_peak_by_k.append(all_playable)
+            same_ord_by_k.append(True)
     elif not has_any_kdb:
         s_eff = sorted(all_playable, key=base_eff_vals.__getitem__, reverse=True)
         s_peak = sorted(all_playable, key=base_net_vals.__getitem__, reverse=True)
+        s_same = s_peak == s_eff
         for _ in range(n + 1):
             sorted_eff_by_k.append(s_eff)
             sorted_peak_by_k.append(s_peak)
+            same_ord_by_k.append(s_same)
     else:
         for k_idx in range(n + 1):
             se_k = eff_start_energy + k_idx * e_per
@@ -5007,12 +5337,11 @@ def _evaluate_istanbul_discards_fast(
                         adj = (rem if rem < 10 else 10) * 0.80 * card_mults[j]
                         pk_vals[j] = (gross_play_vals[j] + adj) - hold_55[j]
                         ef_vals[j] = pk_vals[j] * inv_costs[j]
-            sorted_eff_by_k.append(
-                sorted(all_playable, key=ef_vals.__getitem__, reverse=True)
-            )
-            sorted_peak_by_k.append(
-                sorted(all_playable, key=pk_vals.__getitem__, reverse=True)
-            )
+            s_e_k = sorted(all_playable, key=ef_vals.__getitem__, reverse=True)
+            s_p_k = sorted(all_playable, key=pk_vals.__getitem__, reverse=True)
+            sorted_eff_by_k.append(s_e_k)
+            sorted_peak_by_k.append(s_p_k)
+            same_ord_by_k.append(s_p_k == s_e_k)
 
     def _simulate_playout(
         order: list[int],
@@ -5101,14 +5430,17 @@ def _evaluate_istanbul_discards_fast(
 
         reserve_val = 0.0
         if days_left >= 1 and m_rem > 0:
-            acc_res = 0.0
-            pos_r = 0
-            for j in surplus_desc_indices:
-                if unplayed_mask & (1 << j):
-                    w_r = slot_weights[pos_r] if pos_r < 4 else 0.08
-                    acc_res += hold_surpluses[j] * w_r
-                    pos_r += 1
-            reserve_val = 0.75 * acc_res
+            if m_rem == 1:
+                reserve_val = 0.75 * hold_surpluses[unplayed_mask.bit_length() - 1]
+            else:
+                acc_res = 0.0
+                pos_r = 0
+                for j in surplus_desc_indices:
+                    if unplayed_mask & (1 << j):
+                        w_r = slot_weights[pos_r] if pos_r < 4 else 0.08
+                        acc_res += hold_surpluses[j] * w_r
+                        pos_r += 1
+                reserve_val = 0.75 * acc_res
 
         return today_val + reserve_val - 0.02 * k
 
@@ -5142,7 +5474,11 @@ def _evaluate_istanbul_discards_fast(
                 for idx_u in unplayed:
                     if not can_plays[idx_u] or costs[idx_u] > cur_e:
                         continue
-                    rg = ramp_gain_for(idx_u, cur_e, u_len)
+                    rg = (
+                        static_ramp[idx_u]
+                        if ramp_mode[idx_u] == 0
+                        else ((cur_e - costs[idx_u]) if cur_e > costs[idx_u] else 0)
+                    )
                     if rg <= costs[idx_u]:
                         continue
                     need_e = (other_cost_sum > cur_e) or has_sink_card
@@ -5191,11 +5527,11 @@ def _evaluate_istanbul_discards_fast(
                     k,
                 )
             if not has_any_kdb:
-                order_eff = sorted(
-                    playable_rem, key=base_eff_vals.__getitem__, reverse=True
-                )
-                order_peak = sorted(
-                    playable_rem, key=base_net_vals.__getitem__, reverse=True
+                order_eff = [j for j in s_eff if unplayed_mask & (1 << j)]
+                order_peak = (
+                    order_eff
+                    if s_same
+                    else [j for j in s_peak if unplayed_mask & (1 << j)]
                 )
             else:
                 bubly_active = cur_gave_e and not prior_gave_energy
@@ -5257,7 +5593,6 @@ def _evaluate_istanbul_discards_fast(
                 m_rem,
                 k,
             )
-        order_peak = [j for j in sorted_peak_by_k[k] if (kept_mask & (1 << j))]
         s0 = _simulate_playout(
             order_eff,
             start_e,
@@ -5268,6 +5603,9 @@ def _evaluate_istanbul_discards_fast(
             m_rem,
             k,
         )
+        if same_ord_by_k[k]:
+            return s0
+        order_peak = [j for j in sorted_peak_by_k[k] if (kept_mask & (1 << j))]
         if order_peak == order_eff:
             return s0
         s1 = _simulate_playout(
@@ -5282,7 +5620,45 @@ def _evaluate_istanbul_discards_fast(
         )
         return s1 if s1 > s0 else s0
 
-    scored = [(score_discard_tuple(cand), cand) for cand in candidate_tuples]
+    opt_gkey_map: dict[tuple, int] = {}
+    opt_gkeys: list[int] = []
+    has_dup_opts = False
+    for idx_i in range(n):
+        c_i = sim_opts[idx_i]
+        if c_i.markers or c_i.is_tomorrow:
+            gk: tuple = (idx_i,)
+        else:
+            gk = (
+                titles[idx_i],
+                costs[idx_i],
+                can_plays[idx_i],
+                gross_play_vals[idx_i],
+                hold_surpluses[idx_i],
+                static_ramp[idx_i],
+                ramp_mode[idx_i],
+                ist_kinds[idx_i],
+                card_mults[idx_i],
+                imm_draws_cap2[idx_i],
+            )
+        gid = opt_gkey_map.get(gk)
+        if gid is None:
+            gid = len(opt_gkey_map)
+            opt_gkey_map[gk] = gid
+        else:
+            has_dup_opts = True
+        opt_gkeys.append(gid)
+    if has_dup_opts:
+        dup_score_cache: dict[tuple[int, ...], float] = {}
+        scored = []
+        for cand in candidate_tuples:
+            ck = tuple(sorted(opt_gkeys[d_i] for d_i in cand))
+            sc_v = dup_score_cache.get(ck)
+            if sc_v is None:
+                sc_v = score_discard_tuple(cand)
+                dup_score_cache[ck] = sc_v
+            scored.append((sc_v, cand))
+    else:
+        scored = [(score_discard_tuple(cand), cand) for cand in candidate_tuples]
     scored.sort(key=lambda item: (-item[0], len(item[1])))
     if cache_key is not None:
         if len(_HYDROGEN_ISTANBUL_CACHE) > 131072:
@@ -5420,19 +5796,28 @@ class _HydrogenEvalAI(_CarbonEvalAI):
         has_played = bool(player.played_today)
         p_energy = player.energy
         is_day6_sc = game.day >= DAY_COUNT
-
-        if (
+        pf_sc = game._p_flags[player_index] if is_hsim else 0  # type: ignore[attr-defined]
+        plain_zones_sc = (
             fast_sc_plain
-            and costs is not None
             and not game._has_nonplain_hand  # type: ignore[attr-defined]
             and not (
-                game._p_flags[player_index]  # type: ignore[attr-defined]
-                & (_PF_HAS_COPIED | _PF_ALL_TAGS | _PF_MAY_HAVE_TAG_MARKERS)
+                pf_sc
+                & (
+                    _PF_HAS_COPIED
+                    | _PF_ALL_TAGS
+                    | _PF_MAY_HAVE_TAG_MARKERS
+                    | _PF_HAS_PLAYED_IS_TOM
+                )
             )
             and len(player.hand) < 250
             and len(player.played_today) < 250
-            and all(not tc.markers for tc in player.tomorrow_cards)
-        ):
+            and (
+                not player.tomorrow_cards
+                or all(not tc.markers for tc in player.tomorrow_cards)
+            )
+        )
+
+        if plain_zones_sc and costs is not None:
             if opt_metas_pre is not None:
                 opt_metas = opt_metas_pre
                 all_q_const = True
@@ -5451,6 +5836,27 @@ class _HydrogenEvalAI(_CarbonEvalAI):
                     opt_metas.append(m_opt)
             if all_q_const:
                 sc_w_arr, sc_w_mask = _build_w_arr_only(player)
+                sc_cache = _HYDROGEN_SC_CHOICE_CACHE
+                sc_ckey: tuple | None = None
+                if has_played:
+                    aff_mask = 0
+                    has_cp = False
+                    for idx, m_opt in enumerate(opt_metas):
+                        if m_opt.cost <= p_energy:
+                            if m_opt.has_can_play:
+                                has_cp = True
+                                break
+                            aff_mask |= 1 << idx
+                    if not has_cp:
+                        sc_ckey = (
+                            is_day6_sc,
+                            tuple(m.slug for m in opt_metas),
+                            aff_mask,
+                            tuple(sc_w_arr),
+                        )
+                        hit_sc = sc_cache.get(sc_ckey)
+                        if hit_sc is not None:
+                            return hit_sc
                 best_idx = 0
                 best_score = float("-inf")
                 for idx, card in enumerate(options):
@@ -5475,10 +5881,17 @@ class _HydrogenEvalAI(_CarbonEvalAI):
                     if score > best_score:
                         best_score = score
                         best_idx = idx
+                if sc_ckey is not None:
+                    if len(sc_cache) >= 131072:
+                        sc_cache.clear()
+                    sc_cache[sc_ckey] = best_idx
                 return best_idx
 
         wanted_tags, ctx = _build_wanted_and_ctx(
-            player, is_can_sim, _build_dict=not fast_sc_plain
+            player,
+            is_can_sim,
+            _build_dict=not fast_sc_plain,
+            _plain_zones=plain_zones_sc,
         )
         use_sc_const = (
             fast_sc_plain
@@ -5488,15 +5901,65 @@ class _HydrogenEvalAI(_CarbonEvalAI):
         )
         sc_w_arr = ctx.w_arr if use_sc_const else None
         sc_w_mask = ctx.w_mask if use_sc_const else 0
+        days_left_sc = DAY_COUNT - game.day
+        sc_ckey2: tuple | None = None
+        if plain_zones_sc and has_played and use_sc_const and costs is not None:
+            opt_m2 = (
+                opt_metas_pre
+                if opt_metas_pre is not None
+                else [meta_by_slug[c.definition.slug] for c in options]
+            )
+            all_syn_or_c = True
+            need_h_cnt = False
+            need_p_cnt = False
+            need_h_m1 = False
+            aff_mask2 = 0
+            for idx, m_opt in enumerate(opt_m2):
+                if costs[idx] != m_opt.cost or not (
+                    m_opt.q_const_eligible or m_opt.q_syn_fast_ok
+                ):
+                    all_syn_or_c = False
+                    break
+                if m_opt.cost <= p_energy:
+                    if m_opt.has_can_play:
+                        all_syn_or_c = False
+                        break
+                    aff_mask2 |= 1 << idx
+                if m_opt.q_syn_fast_ok:
+                    qs = m_opt.quick_syn_kind
+                    if qs == _QSYN_MULTI:
+                        need_h_cnt = True
+                        need_p_cnt = True
+                    elif qs == _QSYN_TOMORROW:
+                        need_h_cnt = True
+                    elif qs == _QSYN_SINGLE:
+                        need_h_m1 = True
+            if all_syn_or_c:
+                dl_sc = 0 if is_day6_sc else (3 if days_left_sc >= 3 else days_left_sc)
+                sc_ckey2 = (
+                    "S",
+                    dl_sc,
+                    tuple(m.slug for m in opt_m2),
+                    aff_mask2,
+                    tuple(sc_w_arr),  # type: ignore[arg-type]
+                    ctx.hand_tag_cnts if need_h_cnt else 0,
+                    ctx.played_tag_cnts if need_p_cnt else 0,
+                    ctx.hand_mask_1 if need_h_m1 else 0,
+                )
+                hit_sc2 = _HYDROGEN_SC_CHOICE_CACHE.get(sc_ckey2)
+                if hit_sc2 is not None:
+                    return hit_sc2
         best_idx = 0
         best_score = float("-inf")
         for idx, card in enumerate(options):
             cm = card.markers
             if not cm:
-                d_c = card.definition
-                if is_can_sim:
-                    meta: _HydrogenDefnMeta | None = meta_by_slug[d_c.slug]
+                if opt_metas_pre is not None:
+                    meta: _HydrogenDefnMeta | None = opt_metas_pre[idx]
+                elif is_can_sim:
+                    meta = meta_by_slug[card.definition.slug]
                 else:
+                    d_c = card.definition
                     meta = meta_by_slug.get(d_c.slug)
                     if meta is not None and meta.defn is not d_c:
                         meta = None
@@ -5510,11 +5973,15 @@ class _HydrogenEvalAI(_CarbonEvalAI):
             if (
                 use_sc_const
                 and meta is not None
-                and meta.q_const_eligible
                 and cost == meta.cost
+                and (meta.q_const_eligible or meta.q_syn_fast_ok)
             ):
-                score = _eval_q_const_with_arr(
-                    meta, sc_w_arr, sc_w_mask, is_day6_sc  # type: ignore[arg-type]
+                score = (
+                    _eval_q_const_with_arr(
+                        meta, sc_w_arr, sc_w_mask, is_day6_sc  # type: ignore[arg-type]
+                    )
+                    if meta.q_const_eligible
+                    else _eval_q_syn_with_ctx(meta, ctx, days_left_sc, False)
                 )
             else:
                 score = _hydrogen_quick_card_desirability(
@@ -5558,6 +6025,10 @@ class _HydrogenEvalAI(_CarbonEvalAI):
             if score > best_score:
                 best_score = score
                 best_idx = idx
+        if sc_ckey2 is not None:
+            if len(_HYDROGEN_SC_CHOICE_CACHE) >= 131072:
+                _HYDROGEN_SC_CHOICE_CACHE.clear()
+            _HYDROGEN_SC_CHOICE_CACHE[sc_ckey2] = best_idx
         return best_idx
 
     def choose_card_to_play(
@@ -5631,10 +6102,88 @@ class _HydrogenEvalAI(_CarbonEvalAI):
             a is b for a, b in zip(options, p_hand)
         )
         plain_opts = is_canon_d and all_in_hand and not game._has_nonplain_hand  # type: ignore[attr-defined]
+        pf_d = game._p_flags[player_index] if is_hsim_d else 0  # type: ignore[attr-defined]
+        plain_zones_d = (
+            plain_opts
+            and player.character is None
+            and game.daily_condition is None
+            and _ALL_CANONICAL_META_TAGS_OK
+            and not (
+                pf_d
+                & (
+                    _PF_HAS_COPIED
+                    | _PF_ALL_TAGS
+                    | _PF_MAY_HAVE_TAG_MARKERS
+                    | _PF_HAS_PLAYED_IS_TOM
+                )
+            )
+            and len(p_hand) < 250
+            and len(player.played_today) < 250
+            and (
+                not player.tomorrow_cards
+                or all(not tc.markers for tc in player.tomorrow_cards)
+            )
+        )
+        p_e_d = player.energy
+        meta_by_slug = _HYDROGEN_META_BY_SLUG
+        if (
+            plain_zones_d
+            and not has_trunk_payoff
+            and game.day < DAY_COUNT
+            and not (pf_d & _PF_HAS_COST_MOD)
+        ):
+            opt_metas_d0: list[_HydrogenDefnMeta] = []
+            aff_mask_d = 0
+            all_qc_d = True
+            for idx_d, c_d in enumerate(options):
+                if c_d.markers or c_d.is_tomorrow:
+                    all_qc_d = False
+                    break
+                m_d = meta_by_slug[c_d.definition.slug]
+                if (
+                    not m_d.q_const_eligible
+                    or m_d.has_own_cost_mod
+                    or m_d.has_can_play
+                ):
+                    all_qc_d = False
+                    break
+                if m_d.cost <= p_e_d:
+                    aff_mask_d |= 1 << idx_d
+                opt_metas_d0.append(m_d)
+            if all_qc_d:
+                d_w_arr, d_w_mask = _build_w_arr_only(player)
+                d_ckey = (
+                    tuple(m.slug for m in opt_metas_d0),
+                    aff_mask_d,
+                    tuple(d_w_arr),
+                )
+                hit_d = _HYDROGEN_DISC_CHOICE_CACHE.get(d_ckey)
+                if hit_d is not None:
+                    return hit_d
+                best_d_i = 0
+                best_d_v = float("inf")
+                seen_d_defs: set[int] = set()
+                for idx_d, c_d in enumerate(options):
+                    did_d = id(c_d.definition)
+                    if did_d in seen_d_defs:
+                        continue
+                    seen_d_defs.add(did_d)
+                    m_d = opt_metas_d0[idx_d]
+                    v_d = _eval_q_const_with_arr(m_d, d_w_arr, d_w_mask, False)
+                    if m_d.cost <= p_e_d:
+                        v_d += 0.45
+                    if v_d < best_d_v:
+                        best_d_v = v_d
+                        best_d_i = idx_d
+                if len(_HYDROGEN_DISC_CHOICE_CACHE) >= 131072:
+                    _HYDROGEN_DISC_CHOICE_CACHE.clear()
+                _HYDROGEN_DISC_CHOICE_CACHE[d_ckey] = best_d_i
+                return best_d_i
         wanted_tags, ctx = _build_wanted_and_ctx(
             player,
             is_canon_d,
             _build_dict=(has_trunk_payoff or not plain_opts),
+            _plain_zones=plain_zones_d,
         )
         if has_trunk_payoff:
             has_epic_duels = any(
@@ -5733,11 +6282,28 @@ class _HydrogenEvalAI(_CarbonEvalAI):
                     if best_f_i is not None and best_f_net >= 1.8:
                         return best_f_i
 
-        opt_costs = (
-            game.cards_energy_costs(player_index, options, _not_in_played=all_in_hand)  # type: ignore[attr-defined]
-            if is_hsim_d
-            else None
-        )
+        meta_by_slug = _HYDROGEN_META_BY_SLUG
+        if (
+            plain_opts
+            and player.character is None
+            and game.daily_condition is None
+            and not (pf_d & _PF_HAS_COST_MOD)
+        ):
+            opt_costs: Sequence[int] | None = [
+                (
+                    game.energy_cost(player_index, c)
+                    if m_o.has_own_cost_mod
+                    else (m_o.cost if m_o.cost >= 0 else 0)
+                )
+                for c in options
+                for m_o in (meta_by_slug[c.definition.slug],)
+            ]
+        else:
+            opt_costs = (
+                game.cards_energy_costs(player_index, options, _not_in_played=all_in_hand)  # type: ignore[attr-defined]
+                if is_hsim_d
+                else None
+            )
         eod_h: bool | None = None
         if game.day >= DAY_COUNT:
             eod_h = False
@@ -5757,9 +6323,9 @@ class _HydrogenEvalAI(_CarbonEvalAI):
         best_disc_i = 0
         best_disc_v = float("inf")
         seen_u_defs: set[int] = set()
-        meta_by_slug = _HYDROGEN_META_BY_SLUG
         in_hand_arg = True if all_in_hand else None
         is_day6_d = game.day >= DAY_COUNT
+        days_left_d = DAY_COUNT - game.day
         fast_plain_keep = (
             plain_opts
             and opt_costs is not None
@@ -5772,6 +6338,61 @@ class _HydrogenEvalAI(_CarbonEvalAI):
         w_arr = ctx.w_arr if fast_plain_keep else None
         w_mask = ctx.w_mask if fast_plain_keep else 0
         p_e = player.energy
+        d_ckey2: tuple | None = None
+        if (
+            plain_zones_d
+            and not has_trunk_payoff
+            and not is_day6_d
+            and fast_plain_keep
+            and not (pf_d & _PF_HAS_COST_MOD)
+        ):
+            opt_md2: list[_HydrogenDefnMeta] = []
+            all_syn_d = True
+            need_dh_cnt = False
+            need_dp_cnt = False
+            need_dh_m1 = False
+            aff_mask_d2 = 0
+            for idx_d, c_d in enumerate(options):
+                if c_d.markers or c_d.is_tomorrow:
+                    all_syn_d = False
+                    break
+                m_opt = meta_by_slug[c_d.definition.slug]
+                if (
+                    m_opt.has_own_cost_mod
+                    or m_opt.has_can_play
+                    or opt_costs[idx_d] != m_opt.cost  # type: ignore[index]
+                    or not (m_opt.q_const_eligible or m_opt.q_syn_fast_ok)
+                ):
+                    all_syn_d = False
+                    break
+                if m_opt.cost <= p_e:
+                    aff_mask_d2 |= 1 << idx_d
+                if m_opt.q_syn_fast_ok:
+                    qs = m_opt.quick_syn_kind
+                    if qs == _QSYN_MULTI:
+                        need_dh_cnt = True
+                        need_dp_cnt = True
+                    elif qs == _QSYN_TOMORROW:
+                        need_dh_cnt = True
+                    elif qs == _QSYN_SINGLE:
+                        need_dh_m1 = True
+                opt_md2.append(m_opt)
+            if all_syn_d:
+                dl_d2 = 3 if days_left_d >= 3 else days_left_d
+                d_ckey2 = (
+                    "S",
+                    dl_d2,
+                    tuple(m.slug for m in opt_md2),
+                    aff_mask_d2,
+                    tuple(w_arr),  # type: ignore[arg-type]
+                    ctx.hand_tag_cnts if need_dh_cnt else 0,
+                    ctx.played_tag_cnts if need_dp_cnt else 0,
+                    ctx.hand_mask_1 if need_dh_m1 else 0,
+                    ctx.hand_mask_2 if need_dh_m1 else 0,
+                )
+                hit_d2 = _HYDROGEN_DISC_CHOICE_CACHE.get(d_ckey2)
+                if hit_d2 is not None:
+                    return hit_d2
         for i, opt_c in enumerate(options):
             if all_in_hand and not opt_c.markers and not opt_c.is_tomorrow:
                 did = id(opt_c.definition)
@@ -5781,7 +6402,7 @@ class _HydrogenEvalAI(_CarbonEvalAI):
             if fast_plain_keep:
                 m_opt = meta_by_slug[opt_c.definition.slug]
                 c_i = opt_costs[i]  # type: ignore[index]
-                if m_opt.q_const_eligible and c_i == m_opt.cost:
+                if (m_opt.q_const_eligible or m_opt.q_syn_fast_ok) and c_i == m_opt.cost:
                     can_play_now = (
                         m_opt.beh.can_play(game, player, opt_c)
                         if m_opt.has_can_play
@@ -5798,8 +6419,14 @@ class _HydrogenEvalAI(_CarbonEvalAI):
                     ) and not eod_h:
                         v = -4.0
                     else:
-                        val_q = _eval_q_const_with_arr(
-                            m_opt, w_arr, w_mask, is_day6_d  # type: ignore[arg-type]
+                        val_q = (
+                            _eval_q_const_with_arr(
+                                m_opt, w_arr, w_mask, is_day6_d  # type: ignore[arg-type]
+                            )
+                            if m_opt.q_const_eligible
+                            else _eval_q_syn_with_ctx(
+                                m_opt, ctx, days_left_d, True
+                            )
                         )
                         if not can_play_now:
                             val_q -= 1.25
@@ -5869,6 +6496,10 @@ class _HydrogenEvalAI(_CarbonEvalAI):
             if v < best_disc_v:
                 best_disc_v = v
                 best_disc_i = i
+        if d_ckey2 is not None:
+            if len(_HYDROGEN_DISC_CHOICE_CACHE) >= 131072:
+                _HYDROGEN_DISC_CHOICE_CACHE.clear()
+            _HYDROGEN_DISC_CHOICE_CACHE[d_ckey2] = best_disc_i
         return best_disc_i
 
     def choose_cards_to_discard(
@@ -5893,21 +6524,65 @@ class _HydrogenEvalAI(_CarbonEvalAI):
             )
         if last_played == "Navy SEALing":
             is_hsim_ns = type(game) is _HYDROGEN_SIM_GAME_CLS
+            is_canon_ns = is_hsim_ns and game._all_canonical_defs  # type: ignore[attr-defined]
             all_in_hand_ns = len(options) == len(player.hand) and all(
                 a is b for a, b in zip(options, player.hand)
             )
+            pf_ns = game._p_flags[player_index] if is_hsim_ns else 0  # type: ignore[attr-defined]
+            plain_ns = (
+                is_canon_ns
+                and all_in_hand_ns
+                and not game._has_nonplain_hand  # type: ignore[attr-defined]
+                and player.character is None
+                and game.daily_condition is None
+                and _ALL_CANONICAL_META_TAGS_OK
+            )
+            plain_zones_ns = (
+                plain_ns
+                and not (
+                    pf_ns
+                    & (
+                        _PF_HAS_COPIED
+                        | _PF_ALL_TAGS
+                        | _PF_MAY_HAVE_TAG_MARKERS
+                        | _PF_HAS_PLAYED_IS_TOM
+                    )
+                )
+                and len(player.hand) < 250
+                and len(player.played_today) < 250
+                and (
+                    not player.tomorrow_cards
+                    or all(not tc.markers for tc in player.tomorrow_cards)
+                )
+            )
             wanted_tags, ctx = _build_wanted_and_ctx(
-                player, getattr(game, "_all_canonical_defs", False)
+                player,
+                is_canon_ns,
+                _build_dict=not plain_ns,
+                _plain_zones=plain_zones_ns,
             )
-            opt_costs_ns = (
-                game.cards_energy_costs(
-                    player_index, options, _not_in_played=all_in_hand_ns
-                )  # type: ignore[attr-defined]
-                if is_hsim_ns
-                else None
-            )
+            meta_by_slug_ns = _HYDROGEN_META_BY_SLUG
+            if plain_ns and not (pf_ns & _PF_HAS_COST_MOD):
+                opt_costs_ns: Sequence[int] | None = [
+                    (
+                        game.energy_cost(player_index, c)
+                        if m_o.has_own_cost_mod
+                        else (m_o.cost if m_o.cost >= 0 else 0)
+                    )
+                    for c in options
+                    for m_o in (meta_by_slug_ns[c.definition.slug],)
+                ]
+            else:
+                opt_costs_ns = (
+                    game.cards_energy_costs(
+                        player_index, options, _not_in_played=all_in_hand_ns
+                    )  # type: ignore[attr-defined]
+                    if is_hsim_ns
+                    else None
+                )
             eod_ns: bool | None = None
-            if game.day >= DAY_COUNT:
+            is_day6_ns = game.day >= DAY_COUNT
+            if is_day6_ns:
                 eod_ns = False
                 for zone in (player.played_today, player.hand):
                     for c_z in zone:
@@ -5922,18 +6597,129 @@ class _HydrogenEvalAI(_CarbonEvalAI):
                             break
                     if eod_ns:
                         break
-            vals = [
-                _hydrogen_hand_keep_value(
-                    game,
-                    player_index,
-                    options[i],
-                    wanted_tags,
-                    cost=opt_costs_ns[i] if opt_costs_ns is not None else None,
-                    _ctx=ctx,
-                    _has_eod_hand=eod_ns,
-                )
-                for i in range(len(options))
-            ]
+            if (
+                plain_ns
+                and opt_costs_ns is not None
+                and ctx.wanted_ref is wanted_tags
+                and ctx.w_arr is not None
+            ):
+                w_arr_ns = ctx.w_arr
+                w_mask_ns = ctx.w_mask
+                p_e_ns = player.energy
+                days_left_ns = DAY_COUNT - game.day
+                vals = []
+                for i, opt_c in enumerate(options):
+                    m_opt = meta_by_slug_ns[opt_c.definition.slug]
+                    c_i = opt_costs_ns[i]
+                    if (
+                        m_opt.q_const_eligible or m_opt.q_syn_fast_ok
+                    ) and c_i == m_opt.cost:
+                        can_play_now = (
+                            m_opt.beh.can_play(game, player, opt_c)
+                            if m_opt.has_can_play
+                            else True
+                        )
+                        if is_day6_ns and not can_play_now:
+                            v = -5.0
+                        elif (
+                            is_day6_ns
+                            and c_i > p_e_ns
+                            and (
+                                c_i
+                                > p_e_ns
+                                + _fast_extra_energy_support(
+                                    game,
+                                    player_index,
+                                    opt_c,
+                                    _ctx=ctx,
+                                    _in_hand=True,
+                                )
+                            )
+                            and not eod_ns
+                        ):
+                            v = -4.0
+                        else:
+                            val_q = (
+                                _eval_q_const_with_arr(
+                                    m_opt, w_arr_ns, w_mask_ns, is_day6_ns
+                                )
+                                if m_opt.q_const_eligible
+                                else _eval_q_syn_with_ctx(
+                                    m_opt, ctx, days_left_ns, True
+                                )
+                            )
+                            if not can_play_now:
+                                val_q -= 1.25
+                            elif c_i <= p_e_ns:
+                                val_q += 0.45
+                            v = val_q
+                    elif (
+                        not is_day6_ns
+                        and not m_opt.q_early_flags
+                        and not m_opt.q_late_flags
+                        and m_opt.h_qcode == _HQ_NONE
+                    ):
+                        val_q = (
+                            m_opt.q_fun_term - c_i * 0.78
+                        ) + m_opt.q_imm_e_term
+                        if w_mask_ns & m_opt.tag_mask:
+                            tm_q = 0.0
+                            if c_i <= 1:
+                                for b_q in m_opt.sorted_tag_bits:
+                                    wq = w_arr_ns[b_q]
+                                    if wq != 0.0:
+                                        tm_q += wq * 0.78
+                                        if wq > 0.0:
+                                            tm_q += 0.38 * (
+                                                wq if wq < 2.5 else 2.5
+                                            )
+                            else:
+                                for b_q in m_opt.sorted_tag_bits:
+                                    wq = w_arr_ns[b_q]
+                                    if wq != 0.0:
+                                        tm_q += wq * 0.78
+                            if m_opt.must_play_first and tm_q > 0.0:
+                                tm_q *= 0.30
+                            val_q += tm_q
+                        if c_i <= 1 and m_opt.base_fun >= 0:
+                            val_q += 0.65 if c_i == 0 else 0.25
+                        can_play_now = (
+                            m_opt.beh.can_play(game, player, opt_c)
+                            if m_opt.has_can_play
+                            else True
+                        )
+                        if not can_play_now:
+                            val_q -= 1.25
+                        elif c_i <= p_e_ns:
+                            val_q += 0.45
+                        v = val_q
+                    else:
+                        v = _hydrogen_hand_keep_value(
+                            game,
+                            player_index,
+                            opt_c,
+                            wanted_tags,
+                            cost=c_i,
+                            _ctx=ctx,
+                            _in_hand=True,
+                            _meta=m_opt,
+                            _has_eod_hand=eod_ns,
+                        )
+                    vals.append(v)
+            else:
+                vals = [
+                    _hydrogen_hand_keep_value(
+                        game,
+                        player_index,
+                        options[i],
+                        wanted_tags,
+                        cost=opt_costs_ns[i] if opt_costs_ns is not None else None,
+                        _ctx=ctx,
+                        _in_hand=True if all_in_hand_ns else None,
+                        _has_eod_hand=eod_ns,
+                    )
+                    for i in range(len(options))
+                ]
             ranked = sorted(range(len(options)), key=lambda i: vals[i])
             is_doubled = any(
                 _effective_card_title(c) == "Bring a Friend"
@@ -5945,14 +6731,61 @@ class _HydrogenEvalAI(_CarbonEvalAI):
             thresh = 4.2 if is_doubled else 2.2
             return tuple(i for i in ranked if vals[i] < thresh)
         if last_played == "Scrabble":
-            if not game.suitcase:
+            sc_list = game.suitcase
+            if not sc_list:
                 return ()
+            has_sc_markers = any(c.markers for c in sc_list)
+            if has_sc_markers:
+                own_markers: set[str] | None = _carbon_own_suitcase_markers(player)
+                pr_markers, scout_markers = _opponent_suitcase_markers(
+                    game, player_index
+                )
+            else:
+                own_markers = None
+                pr_markers = None
+                scout_markers = None
+            is_hsim_scr = type(game) is _HYDROGEN_SIM_GAME_CLS
+            is_canon_scr = is_hsim_scr and game._all_canonical_defs  # type: ignore[attr-defined]
+            pf_scr = game._p_flags[player_index] if is_hsim_scr else 0  # type: ignore[attr-defined]
+            all_in_hand_scr = len(options) == len(player.hand) and all(
+                a is b for a, b in zip(options, player.hand)
+            )
+            plain_scr_base = (
+                is_canon_scr
+                and player.character is None
+                and game.daily_condition is None
+                and _ALL_CANONICAL_META_TAGS_OK
+            )
+            plain_scr_sc = plain_scr_base and not has_sc_markers
+            plain_scr_hand = (
+                plain_scr_base
+                and all_in_hand_scr
+                and not game._has_nonplain_hand  # type: ignore[attr-defined]
+            )
+            plain_zones_scr = (
+                plain_scr_sc
+                and not game._has_nonplain_hand  # type: ignore[attr-defined]
+                and not (
+                    pf_scr
+                    & (
+                        _PF_HAS_COPIED
+                        | _PF_ALL_TAGS
+                        | _PF_MAY_HAVE_TAG_MARKERS
+                        | _PF_HAS_PLAYED_IS_TOM
+                    )
+                )
+                and len(player.hand) < 250
+                and len(player.played_today) < 250
+                and (
+                    not player.tomorrow_cards
+                    or all(not tc.markers for tc in player.tomorrow_cards)
+                )
+            )
             wanted_tags, ctx = _build_wanted_and_ctx(
-            player, getattr(game, "_all_canonical_defs", False)
-        )
-            own_markers = _carbon_own_suitcase_markers(player)
-            pr_markers, scout_markers = _opponent_suitcase_markers(
-                game, player_index
+                player,
+                is_canon_scr,
+                _build_dict=not (plain_scr_sc and plain_scr_hand),
+                _plain_zones=plain_zones_scr,
             )
             paddleboat_bonus = 0.0
             want_empty_hand = False
@@ -5965,75 +6798,175 @@ class _HydrogenEvalAI(_CarbonEvalAI):
                     want_empty_hand = True
                 elif ct == "Wrestle the Kids":
                     has_eod_hand = True
-            if not has_eod_hand and game.day >= DAY_COUNT:
+            is_day6_scr = game.day >= DAY_COUNT
+            if not has_eod_hand and is_day6_scr:
                 for c in player.hand:
                     ct = _effective_card_title(c)
                     if ct == "Wrestle the Kids":
                         has_eod_hand = True
                         break
+            meta_by_slug_scr = _HYDROGEN_META_BY_SLUG
+            if plain_scr_sc and not (pf_scr & _PF_HAS_COST_MOD):
+                sc_costs: Sequence[int] | None = [
+                    (
+                        game.energy_cost(player_index, c)
+                        if m_o.has_own_cost_mod
+                        else (m_o.cost if m_o.cost >= 0 else 0)
+                    )
+                    for c in sc_list
+                    for m_o in (meta_by_slug_scr[c.definition.slug],)
+                ]
+            else:
+                sc_costs = (
+                    game.cards_energy_costs(
+                        player_index, sc_list, _not_in_played=True
+                    )  # type: ignore[attr-defined]
+                    if is_hsim_scr
+                    else None
+                )
+            if plain_scr_hand and not (pf_scr & _PF_HAS_COST_MOD):
+                hc_costs: Sequence[int] | None = [
+                    (
+                        game.energy_cost(player_index, c)
+                        if m_o.has_own_cost_mod
+                        else (m_o.cost if m_o.cost >= 0 else 0)
+                    )
+                    for c in options
+                    for m_o in (meta_by_slug_scr[c.definition.slug],)
+                ]
+            else:
+                hc_costs = (
+                    game.cards_energy_costs(
+                        player_index, options, _not_in_played=all_in_hand_scr
+                    )  # type: ignore[attr-defined]
+                    if is_hsim_scr
+                    else None
+                )
+            use_fast_scr_q = (
+                plain_scr_base
+                and ctx.wanted_ref is wanted_tags
+                and ctx.w_arr is not None
+            )
+            w_arr_scr = ctx.w_arr if use_fast_scr_q else None
+            w_mask_scr = ctx.w_mask if use_fast_scr_q else 0
+            days_left_scr = DAY_COUNT - game.day
+            p_e_scr = player.energy
 
-            def sc_value(sc: CardInstance) -> float:
-                sc_cost = game.energy_cost(player_index, sc)
-                sc_meta = _get_card_meta(sc)
-                v = _hydrogen_quick_card_desirability(
-                    game,
-                    player_index,
-                    sc,
-                    wanted_tags,
-                    cost=sc_cost,
-                    prof=sc_meta.prof,
-                    _ctx=ctx,
-                    _in_hand=False,
-                    _meta=sc_meta,
+            def sc_value(i_sc: int, sc: CardInstance) -> float:
+                sc_cost = (
+                    sc_costs[i_sc]
+                    if sc_costs is not None
+                    else game.energy_cost(player_index, sc)
                 )
-                if own_markers and sc.markers:
-                    for m_k in own_markers:
-                        if m_k in sc.markers:
-                            v -= 3.0
-                            break
-                v += _suitcase_denial_value(
-                    game, player_index, sc, pr_markers, scout_markers
-                )
-                can_play_now = sc_cost <= player.energy and (
+                scm = sc.markers
+                if is_canon_scr and (not scm or "_copied_definition" not in scm):
+                    sc_meta = meta_by_slug_scr[sc.definition.slug]
+                else:
+                    sc_meta = _get_card_meta(sc)
+                if (
+                    use_fast_scr_q
+                    and not scm
+                    and sc_cost == sc_meta.cost
+                    and (sc_meta.q_const_eligible or sc_meta.q_syn_fast_ok)
+                ):
+                    v = (
+                        _eval_q_const_with_arr(
+                            sc_meta, w_arr_scr, w_mask_scr, is_day6_scr  # type: ignore[arg-type]
+                        )
+                        if sc_meta.q_const_eligible
+                        else _eval_q_syn_with_ctx(
+                            sc_meta, ctx, days_left_scr, False
+                        )
+                    )
+                else:
+                    v = _hydrogen_quick_card_desirability(
+                        game,
+                        player_index,
+                        sc,
+                        wanted_tags,
+                        cost=sc_cost,
+                        prof=sc_meta.prof,
+                        _ctx=ctx,
+                        _in_hand=False,
+                        _meta=sc_meta,
+                    )
+                if scm:
+                    if own_markers:
+                        for m_k in own_markers:
+                            if m_k in scm:
+                                v -= 3.0
+                                break
+                    v += _suitcase_denial_value(
+                        game, player_index, sc, pr_markers, scout_markers
+                    )
+                can_play_now = sc_cost <= p_e_scr and (
                     sc_meta.beh.can_play(game, player, sc)
                     if sc_meta.has_can_play
                     else True
                 )
                 if can_play_now:
                     v += 0.55 + (1.8 if want_empty_hand else 0.0)
-                elif game.day >= DAY_COUNT:
+                elif is_day6_scr:
                     v = -1.5
                 return v + paddleboat_bonus
 
-            def hand_card_value(hc: CardInstance) -> float:
-                hc_cost = game.energy_cost(player_index, hc)
-                hc_meta = _get_card_meta(hc)
-                v = _hydrogen_quick_card_desirability(
-                    game,
-                    player_index,
-                    hc,
-                    wanted_tags,
-                    cost=hc_cost,
-                    prof=hc_meta.prof,
-                    _ctx=ctx,
-                    _meta=hc_meta,
+            in_hand_scr = True if all_in_hand_scr else None
+
+            def hand_card_value(i_hc: int, hc: CardInstance) -> float:
+                hc_cost = (
+                    hc_costs[i_hc]
+                    if hc_costs is not None
+                    else game.energy_cost(player_index, hc)
                 )
-                can_play_now = hc_cost <= player.energy and (
+                hcm = hc.markers
+                if is_canon_scr and (not hcm or "_copied_definition" not in hcm):
+                    hc_meta = meta_by_slug_scr[hc.definition.slug]
+                else:
+                    hc_meta = _get_card_meta(hc)
+                if (
+                    use_fast_scr_q
+                    and in_hand_scr is not None
+                    and _is_plain_hand_markers(hcm)
+                    and hc_cost == hc_meta.cost
+                    and (hc_meta.q_const_eligible or hc_meta.q_syn_fast_ok)
+                ):
+                    v = (
+                        _eval_q_const_with_arr(
+                            hc_meta, w_arr_scr, w_mask_scr, is_day6_scr  # type: ignore[arg-type]
+                        )
+                        if hc_meta.q_const_eligible
+                        else _eval_q_syn_with_ctx(
+                            hc_meta, ctx, days_left_scr, True
+                        )
+                    )
+                else:
+                    v = _hydrogen_quick_card_desirability(
+                        game,
+                        player_index,
+                        hc,
+                        wanted_tags,
+                        cost=hc_cost,
+                        prof=hc_meta.prof,
+                        _ctx=ctx,
+                        _in_hand=in_hand_scr,
+                        _meta=hc_meta,
+                    )
+                can_play_now = hc_cost <= p_e_scr and (
                     hc_meta.beh.can_play(game, player, hc)
                     if hc_meta.has_can_play
                     else True
                 )
                 if can_play_now:
                     v += 0.55 + (1.8 if want_empty_hand else 0.0)
-                elif game.day >= DAY_COUNT and not has_eod_hand:
+                elif is_day6_scr and not has_eod_hand:
                     v = -1.8
                 return v
 
             suitcase_vals = sorted(
-                (sc_value(sc) for sc in game.suitcase),
+                (sc_value(i_s, sc) for i_s, sc in enumerate(sc_list)),
                 reverse=True,
             )
-            h_vals = [hand_card_value(opt) for opt in options]
+            h_vals = [hand_card_value(i_h, opt) for i_h, opt in enumerate(options)]
             hand_ranked = sorted(range(len(options)), key=lambda i: h_vals[i])
             limit = min(len(suitcase_vals), 3)
             base_margin = 0.20 if paddleboat_bonus > 0 else 0.85
@@ -6279,7 +7212,7 @@ def _compute_player_board_flags(p: PlayerState) -> int:
             if "_all_tags" in pm or "_extra_tags" in pm:
                 flags |= _PF_MAY_HAVE_TAG_MARKERS
             if "_blind_poker" in pm or "_blind_quacks" in pm:
-                flags |= _PF_HAS_LOOP2
+                flags |= _PF_HAS_LOOP2 | _PF_HAS_BLIND_QP
             if "_copied_definition" in pm:
                 flags |= _PF_HAS_COPIED | _PF_HAS_SIG_MARKER
             else:
@@ -6299,6 +7232,47 @@ def _compute_player_board_flags(p: PlayerState) -> int:
                     continue
         flags |= _get_card_meta(pc).played_board_flags
     return flags
+
+
+def _compute_granted_tag_mask(
+    player: PlayerState,
+    meta_by_slug: dict[str, _HydrogenDefnMeta],
+) -> tuple[int, bool]:
+    """Compute bitmask of tags granted to subsequent plays today, or (0, False) if custom."""
+    for tc in player.tomorrow_cards:
+        tcm = tc.markers
+        if not tcm or "_copied_definition" not in tcm:
+            d_t = tc.definition
+            t_meta = meta_by_slug.get(d_t.slug)
+            if t_meta is not None and t_meta.defn is d_t:
+                if t_meta.tomorrow_all_tags:
+                    return (_ALL_TAGS_BITMASK, True)
+                continue
+        if tc.effective_behavior.tomorrow_all_tags:
+            return (_ALL_TAGS_BITMASK, True)
+    grant_mask = 0
+    for pc in player.played_today:
+        pm = pc.markers
+        if not pm or "_copied_definition" not in pm:
+            d_p = pc.definition
+            p_meta = meta_by_slug.get(d_p.slug)
+            if p_meta is None or p_meta.defn is not d_p:
+                p_meta = _get_card_meta(pc)
+        else:
+            p_meta = _get_card_meta(pc)
+        if p_meta.after_all_tags:
+            return (_ALL_TAGS_BITMASK, True)
+        if p_meta.has_granted_after_tags:
+            if type(p_meta.beh) is ColouringBehavior:
+                grant_mask |= _MASK_RELAX
+            else:
+                granted = p_meta.beh.granted_after_tags(player, pc)
+                if granted:
+                    gm, ok = _tags_to_mask(granted)
+                    if not ok:
+                        return (0, False)
+                    grant_mask |= gm
+    return (grant_mask, True)
 
 
 def _cheesy_phone_game_bonus(
@@ -6468,6 +7442,65 @@ def _get_hydrogen_sim_game_cls() -> type:
                 _compute_player_board_flags(ps[2]),
                 _compute_player_board_flags(ps[3]),
             ]
+
+        @staticmethod
+        def _sync_played_today_tags(player: PlayerState) -> None:
+            meta_by_slug = _HYDROGEN_META_BY_SLUG
+            seen_after_all = False
+            for tc in player.tomorrow_cards:
+                tm = tc.markers
+                if not tm or "_copied_definition" not in tm:
+                    d_t = tc.definition
+                    t_meta = meta_by_slug.get(d_t.slug)
+                    if t_meta is not None and t_meta.defn is d_t:
+                        if t_meta.tomorrow_all_tags:
+                            seen_after_all = True
+                            break
+                        continue
+                if tc.effective_behavior.tomorrow_all_tags:
+                    seen_after_all = True
+                    break
+            extra_mask = 0
+            extra_fs: frozenset[str] = frozenset()
+            extra_set: set[str] | None = None
+            for played_card in player.played_today:
+                m = played_card.markers
+                if seen_after_all:
+                    m["_all_tags"] = True
+                elif m and "_all_tags" in m:
+                    m.pop("_all_tags", None)
+                if extra_set is not None:
+                    m["_extra_tags"] = frozenset(extra_set)
+                elif extra_fs:
+                    m["_extra_tags"] = extra_fs
+                elif m and "_extra_tags" in m:
+                    m.pop("_extra_tags", None)
+                if not m or "_copied_definition" not in m:
+                    d_p = played_card.definition
+                    p_meta = meta_by_slug.get(d_p.slug)
+                    if p_meta is None or p_meta.defn is not d_p:
+                        p_meta = _get_card_meta(played_card)
+                else:
+                    p_meta = _get_card_meta(played_card)
+                if p_meta.after_all_tags:
+                    seen_after_all = True
+                if p_meta.has_granted_after_tags:
+                    if type(p_meta.beh) is ColouringBehavior:
+                        if extra_set is not None:
+                            extra_set.add("Relax")
+                        elif extra_mask == 0:
+                            extra_mask = _MASK_RELAX
+                            extra_fs = _RELAX_EXTRA_TAGS
+                        elif not (extra_mask & _MASK_RELAX):
+                            extra_set = set(extra_fs) | {"Relax"}
+                    else:
+                        granted = p_meta.beh.granted_after_tags(
+                            player, played_card
+                        )
+                        if granted:
+                            if extra_set is None:
+                                extra_set = set(extra_fs)
+                            extra_set.update(granted)
 
         def pick_from_suitcase(self, player_index: int) -> CardInstance:
             if self._suitcase_shared:
@@ -7220,20 +8253,82 @@ def _get_hydrogen_sim_game_cls() -> type:
                 return cost
             if (
                 self._all_canonical_defs
-                and self.daily_condition is None
-                and player.character is None
-                and not (pf & _PF_HAS_COST_MOD)
+                and _ALL_CANONICAL_META_TAGS_OK
+                and not (pf & _PF_HAS_COPIED)
             ):
                 m = card.markers
-                c_meta = (
-                    _HYDROGEN_META_BY_SLUG[card.definition.slug]
-                    if (not m or "_copied_definition" not in m)
-                    else _get_card_meta(card)
-                )
-                cost = c_meta.cost
-                if c_meta.has_own_cost_mod:
-                    return super().energy_cost(player_index, card)
-                return cost if cost >= 0 else 0
+                if not m or (
+                    "_copied_definition" not in m
+                    and "_all_tags" not in m
+                    and "_extra_tags" not in m
+                ):
+                    meta_by_slug = _HYDROGEN_META_BY_SLUG
+                    c_meta = meta_by_slug[card.definition.slug]
+                    if not c_meta.has_own_cost_mod:
+                        cond = self.daily_condition
+                        char = player.character
+                        has_board_mods = bool(pf & _PF_HAS_COST_MOD)
+                        if cond is None and char is None and not has_board_mods:
+                            cost = c_meta.cost
+                            return cost if cost >= 0 else 0
+                        if not any(pc is card for pc in player.played_today):
+                            grant_mask, g_ok = _compute_granted_tag_mask(
+                                player, meta_by_slug
+                            )
+                            if g_ok:
+                                if char is not None:
+                                    _, _, _, _, _, char_e_mask, char_e_delta, _ = (
+                                        _get_char_fast(char)
+                                    )
+                                    char_custom = (
+                                        bool(char.energy_tag) and not char_e_mask
+                                    )
+                                else:
+                                    char_e_mask = 0
+                                    char_e_delta = 0
+                                    char_custom = False
+                                if not char_custom:
+                                    b_mods = (
+                                        self._resolve_board_cost_mods(player, pf)
+                                        if has_board_mods
+                                        else None
+                                    )
+                                    if not b_mods or not any(
+                                        bm[0] == _CM_GENERIC for bm in b_mods
+                                    ):
+                                        cost = c_meta.cost
+                                        if cost < 0:
+                                            cost = 0
+                                        t_mask = c_meta.tag_mask | grant_mask
+                                        if cond is not None and cond.hot_day:
+                                            if t_mask & _MASK_OUTDOORS:
+                                                cost += 1
+                                            if t_mask & _MASK_INDOORS:
+                                                cost -= 1
+                                            if cost < 0:
+                                                cost = 0
+                                        if char_e_mask and (t_mask & char_e_mask):
+                                            cost += char_e_delta
+                                            if cost < 0:
+                                                cost = 0
+                                        if b_mods:
+                                            for bm_k, bm_m, bm_p, _, _ in b_mods:
+                                                if bm_k == _CM_TAG_ADD:
+                                                    if t_mask & bm_m:
+                                                        cost += bm_p
+                                                elif bm_k == _CM_ALL_ADD:
+                                                    cost += bm_p
+                                                elif bm_k == _CM_ALL_MUL2:
+                                                    cost *= 2
+                                                elif bm_k == _CM_NEXT_TAG_SET:
+                                                    if t_mask & bm_m:
+                                                        cost = bm_p
+                                                elif bm_k == _CM_NEXT_TAG_HALF:
+                                                    if t_mask & bm_m:
+                                                        cost //= 2
+                                                if cost < 0:
+                                                    cost = 0
+                                        return cost
             return super().energy_cost(player_index, card)
 
         def _resolve_board_cost_mods(
@@ -7323,7 +8418,17 @@ def _get_hydrogen_sim_game_cls() -> type:
                                             and jm["_all_tags"]
                                         )
                                         else (
-                                            _tags_to_mask(pj.tags)[0]
+                                            (
+                                                (
+                                                    meta_by_slug[
+                                                        pj.definition.slug
+                                                    ].tag_mask
+                                                    | _MASK_RELAX
+                                                )
+                                                if jm["_extra_tags"]
+                                                == _RELAX_EXTRA_TAGS
+                                                else _tags_to_mask(pj.tags)[0]
+                                            )
                                             if (
                                                 jm
                                                 and "_extra_tags" in jm
@@ -7627,25 +8732,119 @@ def _get_hydrogen_sim_game_cls() -> type:
                 return out_cc
             if (
                 self._all_canonical_defs
-                and self.daily_condition is None
-                and player.character is None
-                and not (pf & _PF_HAS_COST_MOD)
+                and _ALL_CANONICAL_META_TAGS_OK
+                and not (pf & _PF_HAS_COPIED)
             ):
+                cond = self.daily_condition
+                char = player.character
+                has_board_mods = bool(pf & _PF_HAS_COST_MOD)
                 meta_by_slug = _HYDROGEN_META_BY_SLUG
-                out_aa: list[int] = []
-                for card in cards:
-                    cm = card.markers
-                    c_meta = (
-                        meta_by_slug[card.definition.slug]
-                        if (not cm or "_copied_definition" not in cm)
-                        else _get_card_meta(card)
+                if cond is None and char is None and not has_board_mods:
+                    out_aa: list[int] = []
+                    for card in cards:
+                        cm = card.markers
+                        c_meta = (
+                            meta_by_slug[card.definition.slug]
+                            if (not cm or "_copied_definition" not in cm)
+                            else _get_card_meta(card)
+                        )
+                        if c_meta.has_own_cost_mod:
+                            out_aa.append(self.energy_cost(player_index, card))
+                        else:
+                            c_v = c_meta.cost
+                            out_aa.append(c_v if c_v >= 0 else 0)
+                    return out_aa
+                not_in_played = (
+                    _not_in_played
+                    or (cards is player.hand)
+                    or (cards is self.suitcase)
+                )
+                has_tag_mods_in_cards = (
+                    not (cards is player.hand and not self._has_nonplain_hand)
+                    and any(
+                        c.markers
+                        and (
+                            ("_all_tags" in c.markers and c.markers["_all_tags"])
+                            or ("_extra_tags" in c.markers and c.markers["_extra_tags"])
+                        )
+                        for c in cards
                     )
-                    if c_meta.has_own_cost_mod:
-                        out_aa.append(self.energy_cost(player_index, card))
-                    else:
-                        c_v = c_meta.cost
-                        out_aa.append(c_v if c_v >= 0 else 0)
-                return out_aa
+                )
+                cond_hot = cond is not None and cond.hot_day
+                if char is not None:
+                    _, _, _, _, _, char_e_mask, char_e_delta, _ = _get_char_fast(
+                        char
+                    )
+                    char_custom = bool(char.energy_tag) and not char_e_mask
+                else:
+                    char_e_mask = 0
+                    char_e_delta = 0
+                    char_custom = False
+                if (
+                    not_in_played
+                    and not char_custom
+                    and not has_tag_mods_in_cards
+                ):
+                    grant_mask, g_ok = _compute_granted_tag_mask(
+                        player, meta_by_slug
+                    )
+                    b_mods = (
+                        self._resolve_board_cost_mods(player, pf)
+                        if has_board_mods
+                        else None
+                    )
+                    if g_ok and (
+                        not b_mods
+                        or not any(bm[0] == _CM_GENERIC for bm in b_mods)
+                    ):
+                        out_aa_m: list[int] = []
+                        for card in cards:
+                            cm = card.markers
+                            if (
+                                (cm and "_copied_definition" in cm)
+                                or meta_by_slug[
+                                    card.definition.slug
+                                ].has_own_cost_mod
+                            ):
+                                out_aa_m.append(
+                                    self.energy_cost(player_index, card)
+                                )
+                                continue
+                            c_meta = meta_by_slug[card.definition.slug]
+                            cost = c_meta.cost
+                            if cost < 0:
+                                cost = 0
+                            t_mask = c_meta.tag_mask | grant_mask
+                            if cond_hot:
+                                if t_mask & _MASK_OUTDOORS:
+                                    cost += 1
+                                if t_mask & _MASK_INDOORS:
+                                    cost -= 1
+                                if cost < 0:
+                                    cost = 0
+                            if char_e_mask and (t_mask & char_e_mask):
+                                cost += char_e_delta
+                                if cost < 0:
+                                    cost = 0
+                            if b_mods:
+                                for bm_k, bm_m, bm_p, _, _ in b_mods:
+                                    if bm_k == _CM_TAG_ADD:
+                                        if t_mask & bm_m:
+                                            cost += bm_p
+                                    elif bm_k == _CM_ALL_ADD:
+                                        cost += bm_p
+                                    elif bm_k == _CM_ALL_MUL2:
+                                        cost *= 2
+                                    elif bm_k == _CM_NEXT_TAG_SET:
+                                        if t_mask & bm_m:
+                                            cost = bm_p
+                                    elif bm_k == _CM_NEXT_TAG_HALF:
+                                        if t_mask & bm_m:
+                                            cost //= 2
+                                    if cost < 0:
+                                        cost = 0
+                            out_aa_m.append(cost)
+                        return out_aa_m
             return [self.energy_cost(player_index, c) for c in cards]
 
         def hand_playable_with_costs(
@@ -7878,13 +9077,16 @@ def _get_hydrogen_sim_game_cls() -> type:
 
             if (
                 self._all_canonical_defs
+                and _ALL_CANONICAL_META_TAGS_OK
                 and not self._has_nonplain_hand
-                and self.daily_condition is None
-                and player.character is None
+                and not (pf & _PF_HAS_COPIED)
             ):
+                cond = self.daily_condition
+                char = player.character
+                has_board_mods = bool(pf & _PF_HAS_COST_MOD)
                 meta_by_slug = _HYDROGEN_META_BY_SLUG
                 out_aa_h: list[tuple[int, int]] = []
-                if not (pf & _PF_HAS_COST_MOD):
+                if cond is None and char is None and not has_board_mods:
                     for index, card in enumerate(hand):
                         c_meta = meta_by_slug[card.definition.slug]
                         if c_meta.has_can_play and not c_meta.beh.can_play(
@@ -7901,66 +9103,84 @@ def _get_hydrogen_sim_game_cls() -> type:
                         if cost <= p_energy:
                             out_aa_h.append((index, cost))
                     return out_aa_h
-                has_extra_tags = any(
-                    _get_card_meta(s).has_granted_after_tags
-                    for s in player.played_today
-                )
-                if not has_extra_tags:
-                    grants_all = any(
-                        _get_card_meta(tc).tomorrow_all_tags
-                        for tc in player.tomorrow_cards
-                    ) or any(
-                        _get_card_meta(s).after_all_tags
-                        for s in player.played_today
+                cond_hot = cond is not None and cond.hot_day
+                if char is not None:
+                    _, _, _, _, _, char_e_mask, char_e_delta, _ = _get_char_fast(
+                        char
                     )
-                    if pf & _PF_HAS_PLAYED_COST_MOD:
-                        if self._shared_opp_mask & (1 << player_index):
-                            player = self._unshare_opp(player_index)
-                        elif (
-                            self._played_items_shared
-                            and player_index == self._cow_acting_idx
-                        ):
-                            self._unshare_played_items()
-                        self._sync_played_today_tags(player)
-                    b_mods = self._resolve_board_cost_mods(player, pf)
-                    has_gen_bm = any(bm[0] == _CM_GENERIC for bm in b_mods)
-                    if not has_gen_bm:
-                        for index, card in enumerate(hand):
-                            c_meta = meta_by_slug[card.definition.slug]
-                            if c_meta.has_can_play and not c_meta.beh.can_play(
-                                self, player, card
+                    char_custom = bool(char.energy_tag) and not char_e_mask
+                else:
+                    char_e_mask = 0
+                    char_e_delta = 0
+                    char_custom = False
+                if not char_custom:
+                    grant_mask, g_ok = _compute_granted_tag_mask(
+                        player, meta_by_slug
+                    )
+                    if g_ok:
+                        if pf & _PF_HAS_PLAYED_COST_MOD:
+                            if self._shared_opp_mask & (1 << player_index):
+                                player = self._unshare_opp(player_index)
+                            elif (
+                                self._played_items_shared
+                                and player_index == self._cow_acting_idx
                             ):
-                                continue
-                            if c_meta.has_own_cost_mod:
-                                cost = self.energy_cost(player_index, card)
-                                if cost <= p_energy:
-                                    out_aa_h.append((index, cost))
-                                continue
-                            cost = c_meta.cost
-                            if cost < 0:
-                                cost = 0
-                            t_mask = _ALL_TAGS_BITMASK if grants_all else c_meta.tag_mask
-                            for bm_k, bm_m, bm_p, bm_s, bm_fn in b_mods:
-                                if bm_k == _CM_TAG_ADD:
-                                    if t_mask & bm_m:
-                                        cost += bm_p
-                                elif bm_k == _CM_ALL_ADD:
-                                    cost += bm_p
-                                elif bm_k == _CM_ALL_MUL2:
-                                    cost *= 2
-                                elif bm_k == _CM_NEXT_TAG_SET:
-                                    if t_mask & bm_m:
-                                        cost = bm_p
-                                elif bm_k == _CM_NEXT_TAG_HALF:
-                                    if t_mask & bm_m:
-                                        cost //= 2
-                                else:
-                                    cost = bm_fn(self, player, bm_s, card, cost)
+                                self._unshare_played_items()
+                            self._sync_played_today_tags(player)
+                        b_mods = (
+                            self._resolve_board_cost_mods(player, pf)
+                            if has_board_mods
+                            else None
+                        )
+                        if not b_mods or not any(
+                            bm[0] == _CM_GENERIC for bm in b_mods
+                        ):
+                            for index, card in enumerate(hand):
+                                c_meta = meta_by_slug[card.definition.slug]
+                                if c_meta.has_can_play and not c_meta.beh.can_play(
+                                    self, player, card
+                                ):
+                                    continue
+                                if c_meta.has_own_cost_mod:
+                                    cost = self.energy_cost(player_index, card)
+                                    if cost <= p_energy:
+                                        out_aa_h.append((index, cost))
+                                    continue
+                                cost = c_meta.cost
                                 if cost < 0:
                                     cost = 0
-                            if cost <= p_energy:
-                                out_aa_h.append((index, cost))
-                        return out_aa_h
+                                t_mask = c_meta.tag_mask | grant_mask
+                                if cond_hot:
+                                    if t_mask & _MASK_OUTDOORS:
+                                        cost += 1
+                                    if t_mask & _MASK_INDOORS:
+                                        cost -= 1
+                                    if cost < 0:
+                                        cost = 0
+                                if char_e_mask and (t_mask & char_e_mask):
+                                    cost += char_e_delta
+                                    if cost < 0:
+                                        cost = 0
+                                if b_mods:
+                                    for bm_k, bm_m, bm_p, _, _ in b_mods:
+                                        if bm_k == _CM_TAG_ADD:
+                                            if t_mask & bm_m:
+                                                cost += bm_p
+                                        elif bm_k == _CM_ALL_ADD:
+                                            cost += bm_p
+                                        elif bm_k == _CM_ALL_MUL2:
+                                            cost *= 2
+                                        elif bm_k == _CM_NEXT_TAG_SET:
+                                            if t_mask & bm_m:
+                                                cost = bm_p
+                                        elif bm_k == _CM_NEXT_TAG_HALF:
+                                            if t_mask & bm_m:
+                                                cost //= 2
+                                        if cost < 0:
+                                            cost = 0
+                                if cost <= p_energy:
+                                    out_aa_h.append((index, cost))
+                            return out_aa_h
 
             return super().hand_playable_with_costs(player_index)
 
@@ -8388,6 +9608,37 @@ def _get_hydrogen_sim_game_cls() -> type:
                                                 if played[j] is tc_ref:
                                                     scored_direct += 3
                                                     break
+                                    elif kind == _MF_CND:
+                                        marked = played[s_i].markers.get(
+                                            "target_card"
+                                        )
+                                        if (
+                                            isinstance(marked, CardInstance)
+                                            and marked.markers.get("energy_cube")
+                                            and any(
+                                                marked in opp.played_today
+                                                for opp in self.players
+                                                if opp is not player
+                                            )
+                                        ):
+                                            mm = marked.markers
+                                            if mm and "_all_tags" in mm and mm["_all_tags"]:
+                                                for j in range(s_i + 1, n_played):
+                                                    if metas_u[j].tag_mask:
+                                                        scored_direct += 2
+                                            else:
+                                                m_mask_c, m_ok_c = _tags_to_mask(
+                                                    marked.tags
+                                                )
+                                                if m_ok_c:
+                                                    for j in range(s_i + 1, n_played):
+                                                        if metas_u[j].tag_mask & m_mask_c:
+                                                            scored_direct += 2
+                                                else:
+                                                    m_tags_c = marked.tags
+                                                    for j in range(s_i + 1, n_played):
+                                                        if m_tags_c & metas_u[j].tags:
+                                                            scored_direct += 2
                                 return scored_direct, next_tom_u
                             bonuses_u = [0] * n_played
                             for s_i in range(n_played):
@@ -8445,6 +9696,35 @@ def _get_hydrogen_sim_game_cls() -> type:
                                             if played[j] is tc_ref:
                                                 bonuses_u[j] += 3
                                                 break
+                                elif kind == _MF_CND:
+                                    marked = played[s_i].markers.get("target_card")
+                                    if (
+                                        isinstance(marked, CardInstance)
+                                        and marked.markers.get("energy_cube")
+                                        and any(
+                                            marked in opp.played_today
+                                            for opp in self.players
+                                            if opp is not player
+                                        )
+                                    ):
+                                        mm = marked.markers
+                                        if mm and "_all_tags" in mm and mm["_all_tags"]:
+                                            for j in range(s_i + 1, n_played):
+                                                if metas_u[j].tag_mask:
+                                                    bonuses_u[j] += 2
+                                        else:
+                                            m_mask_c, m_ok_c = _tags_to_mask(
+                                                marked.tags
+                                            )
+                                            if m_ok_c:
+                                                for j in range(s_i + 1, n_played):
+                                                    if metas_u[j].tag_mask & m_mask_c:
+                                                        bonuses_u[j] += 2
+                                            else:
+                                                m_tags_c = marked.tags
+                                                for j in range(s_i + 1, n_played):
+                                                    if m_tags_c & metas_u[j].tags:
+                                                        bonuses_u[j] += 2
                             scored_u2 = 0
                             if plain_cc:
                                 for t_i in range(n_played):
@@ -8631,6 +9911,35 @@ def _get_hydrogen_sim_game_cls() -> type:
                                             if played[j] is tc_ref:
                                                 bonuses[j] += 3
                                                 break
+                                elif kind == _MF_CND:
+                                    marked = played[s_i].markers.get("target_card")
+                                    if (
+                                        isinstance(marked, CardInstance)
+                                        and marked.markers.get("energy_cube")
+                                        and any(
+                                            marked in opp.played_today
+                                            for opp in self.players
+                                            if opp is not player
+                                        )
+                                    ):
+                                        mm = marked.markers
+                                        if mm and "_all_tags" in mm and mm["_all_tags"]:
+                                            for j in range(s_i + 1, n_played):
+                                                if masks_p2[j]:
+                                                    bonuses[j] += 2
+                                        else:
+                                            m_mask_c, m_ok_c = _tags_to_mask(
+                                                marked.tags
+                                            )
+                                            if m_ok_c:
+                                                for j in range(s_i + 1, n_played):
+                                                    if masks_p2[j] & m_mask_c:
+                                                        bonuses[j] += 2
+                                            else:
+                                                m_tags_c = marked.tags
+                                                for j in range(s_i + 1, n_played):
+                                                    if m_tags_c & played[j].tags:
+                                                        bonuses[j] += 2
 
                         scored_p2 = 0
                         if plain_cc:
@@ -8896,6 +10205,35 @@ def _get_hydrogen_sim_game_cls() -> type:
                                         if played[j] is tc_ref:
                                             vals_u3[j] += 3
                                             break
+                            elif kind == _MF_CND:
+                                marked = played[s_i].markers.get("target_card")
+                                if (
+                                    isinstance(marked, CardInstance)
+                                    and marked.markers.get("energy_cube")
+                                    and any(
+                                        marked in opp.played_today
+                                        for opp in self.players
+                                        if opp is not player
+                                    )
+                                ):
+                                    mm = marked.markers
+                                    if mm and "_all_tags" in mm and mm["_all_tags"]:
+                                        for j in range(s_i + 1, n_played):
+                                            if metas_u3[j].tag_mask:
+                                                vals_u3[j] += 2
+                                    else:
+                                        m_mask_c, m_ok_c = _tags_to_mask(
+                                            marked.tags
+                                        )
+                                        if m_ok_c:
+                                            for j in range(s_i + 1, n_played):
+                                                if metas_u3[j].tag_mask & m_mask_c:
+                                                    vals_u3[j] += 2
+                                        else:
+                                            m_tags_c = marked.tags
+                                            for j in range(s_i + 1, n_played):
+                                                if m_tags_c & metas_u3[j].tags:
+                                                    vals_u3[j] += 2
                             elif kind == _MF_ADE:
                                 has_prev_food = False
                                 for j in range(s_i):
@@ -9128,6 +10466,33 @@ def _get_hydrogen_sim_game_cls() -> type:
                                     if played[j] is tc_ref:
                                         vals_p3[j] += 3
                                         break
+                        elif kind == _MF_CND:
+                            marked = played[s_i].markers.get("target_card")
+                            if (
+                                isinstance(marked, CardInstance)
+                                and marked.markers.get("energy_cube")
+                                and any(
+                                    marked in opp.played_today
+                                    for opp in self.players
+                                    if opp is not player
+                                )
+                            ):
+                                mm = marked.markers
+                                if mm and "_all_tags" in mm and mm["_all_tags"]:
+                                    for j in range(s_i + 1, n_played):
+                                        if masks_p3[j]:
+                                            vals_p3[j] += 2
+                                else:
+                                    m_mask_c, m_ok_c = _tags_to_mask(marked.tags)
+                                    if m_ok_c:
+                                        for j in range(s_i + 1, n_played):
+                                            if masks_p3[j] & m_mask_c:
+                                                vals_p3[j] += 2
+                                    else:
+                                        m_tags_c = marked.tags
+                                        for j in range(s_i + 1, n_played):
+                                            if m_tags_c & played[j].tags:
+                                                vals_p3[j] += 2
                         elif kind == _MF_ADE:
                             has_prev_food = False
                             for j in range(s_i):
@@ -9398,6 +10763,24 @@ def _get_hydrogen_sim_game_cls() -> type:
                                         (_RMF_EXACT_POS_ADD, j, None, 3, None)
                                     )
                                     break
+                    elif kind == _MF_CND:
+                        marked = played[s_i].markers.get("target_card")
+                        if (
+                            isinstance(marked, CardInstance)
+                            and marked.markers.get("energy_cube")
+                            and any(
+                                marked in opp.played_today
+                                for opp in self.players
+                                if opp is not player
+                            )
+                        ):
+                            m_tags_c = marked.tags
+                            if m_tags_c:
+                                for j in range(s_i + 1, n_played):
+                                    if m_tags_c & tags_by_pos[j]:
+                                        resolved_mods.append(
+                                            (_RMF_EXACT_POS_ADD, j, None, 2, None)
+                                        )
                     elif kind == _MF_ADE:
                         has_prev_food = False
                         for j in range(s_i):
@@ -11017,7 +12400,11 @@ class HydrogenAI(CarbonAI):
                             _ALL_TAGS_BITMASK
                             if (pm and "_all_tags" in pm and pm["_all_tags"])
                             else (
-                                _tags_to_mask(played.tags)[0]
+                                (
+                                    (meta_by_slug[played.definition.slug].tag_mask | _MASK_RELAX)
+                                    if pm["_extra_tags"] == _RELAX_EXTRA_TAGS
+                                    else _tags_to_mask(played.tags)[0]
+                                )
                                 if (pm and "_extra_tags" in pm and pm["_extra_tags"])
                                 else meta.tag_mask
                             )
@@ -11080,7 +12467,11 @@ class HydrogenAI(CarbonAI):
                                     _ALL_TAGS_BITMASK
                                     if (pm and "_all_tags" in pm and pm["_all_tags"])
                                     else (
-                                        _tags_to_mask(p.tags)[0]
+                                        (
+                                            (meta_by_slug[p.definition.slug].tag_mask | _MASK_RELAX)
+                                            if pm["_extra_tags"] == _RELAX_EXTRA_TAGS
+                                            else _tags_to_mask(p.tags)[0]
+                                        )
                                         if (pm and "_extra_tags" in pm and pm["_extra_tags"])
                                         else meta_by_slug[p.definition.slug].tag_mask
                                     )

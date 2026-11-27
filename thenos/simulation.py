@@ -20,6 +20,7 @@ from thenos.ais import (
     GalaxybrainAI,
     GreedyAI,
     HydrogenAI,
+    IridiumAI,
     OsmiumAI,
     PlannerAI,
     PlayerAI,
@@ -540,6 +541,13 @@ def simulate_games(
                 print(f"Run {completed_games} complete", flush=True)
     else:
         if any(
+            isinstance(c.factory, type) and issubclass(c.factory, IridiumAI)
+            for c in competitors
+        ):
+            from thenos.ais.iridium import _ensure_iridium_caches
+
+            _ensure_iridium_caches()
+        elif any(
             isinstance(c.factory, type) and issubclass(c.factory, OsmiumAI)
             for c in competitors
         ):
@@ -689,6 +697,60 @@ def simulate_two_hydrogen_two_carbon(
 simulate_two_hydrogenbrain_two_carbonbrain = simulate_two_hydrogen_two_carbon
 
 
+def simulate_four_iridium(
+    games: int,
+    seed: int | None = None,
+    *,
+    workers: int = 32,
+    daily_conditions: bool = False,
+    characters: bool = False,
+) -> SimulationReport:
+    """Run the standard seat-rotated four-Iridium card-data batch."""
+    return simulate_games(
+        games,
+        seed,
+        tuple(
+            Competitor("Iridium", IridiumAI)
+            for _ in range(PLAYER_COUNT)
+        ),
+        rotate_seats=True,
+        workers=workers,
+        daily_conditions=daily_conditions,
+        characters=characters,
+    )
+
+
+simulate_four_iridiumbrain = simulate_four_iridium
+
+
+def simulate_two_iridium_two_osmium(
+    games: int,
+    seed: int | None = None,
+    *,
+    workers: int = 16,
+    daily_conditions: bool = False,
+    characters: bool = False,
+) -> SimulationReport:
+    """Run a seat-rotated two-Iridium, two-Osmium matchup batch."""
+    return simulate_games(
+        games,
+        seed,
+        (
+            Competitor("Iridium", IridiumAI),
+            Competitor("Osmium", OsmiumAI),
+            Competitor("Iridium", IridiumAI),
+            Competitor("Osmium", OsmiumAI),
+        ),
+        rotate_seats=True,
+        workers=workers,
+        daily_conditions=daily_conditions,
+        characters=characters,
+    )
+
+
+simulate_two_iridiumbrain_two_osmiumbrain = simulate_two_iridium_two_osmium
+
+
 def simulate_four_osmium(
     games: int,
     seed: int | None = None,
@@ -697,7 +759,7 @@ def simulate_four_osmium(
     daily_conditions: bool = False,
     characters: bool = False,
 ) -> SimulationReport:
-    """Run the standard seat-rotated four-Osmium card-data batch."""
+    """Run a seat-rotated four-Osmium card-data batch."""
     return simulate_games(
         games,
         seed,
@@ -894,6 +956,34 @@ def simulate_hydrogen_vs_planner(
 
 
 simulate_hydrogenbrain_vs_planner = simulate_hydrogen_vs_planner
+
+
+def simulate_iridium_vs_planner(
+    games: int,
+    seed: int | None = None,
+    *,
+    workers: int = 16,
+    daily_conditions: bool = False,
+    characters: bool = False,
+) -> SimulationReport:
+    """Run a seat-balanced match of one Iridium against three Planners."""
+    return simulate_games(
+        games,
+        seed,
+        (
+            Competitor("Iridium", IridiumAI),
+            Competitor("Planner", PlannerAI),
+            Competitor("Planner", PlannerAI),
+            Competitor("Planner", PlannerAI),
+        ),
+        rotate_seats=True,
+        workers=workers,
+        daily_conditions=daily_conditions,
+        characters=characters,
+    )
+
+
+simulate_iridiumbrain_vs_planner = simulate_iridium_vs_planner
 
 
 def simulate_osmium_vs_planner(

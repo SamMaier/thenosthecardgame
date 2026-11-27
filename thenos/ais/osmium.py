@@ -33,6 +33,7 @@ from thenos.ais.carbon import (
 )
 import thenos.ais.hydrogen as _hydrogen_mod
 from thenos.ais.hydrogen import (
+    _ALL_TAGS_BITMASK,
     _BLIND_TRUNK_STEP_TITLES,
     _CM_GENERIC,
     _CM_NEXT_TAG_ADD,
@@ -44,6 +45,7 @@ from thenos.ais.hydrogen import (
     _CQ_CHEESY_PHONE_GAME,
     _CQ_GROUP_DINNER,
     _CQ_NONE,
+    _FV_BUBLY,
     _HQ_NONE,
     _HYDROGEN_COPY_FOOD_TITLES,
     _HYDROGEN_EVAL_AI_SINGLETON,
@@ -57,11 +59,21 @@ from thenos.ais.hydrogen import (
     _MASK_RELAX,
     _MASK_SOCIAL,
     _MF_ADE,
+    _MF_AFTER_ALL_ADD,
+    _MF_AFTER_ALL_MUL2,
+    _MF_AFTER_TAG_ADD,
+    _MF_BEFORE_ALL_ADD,
+    _MF_BEFORE_TAG_ADD,
+    _MF_CND,
     _MF_GENERIC,
+    _MF_NEXT_CARD_ADD,
+    _MF_NEXT_CARD_MUL,
     _MF_NEXT_TAG_ADD,
     _MF_NEXT_TAG_COST_ADD,
     _MF_NEXT_TAG_MUL2,
+    _MF_NOS_BOOK,
     _MF_NTH_TAG_MUL2,
+    _MF_OTHER_TAGS_ADD,
     _OCM_CLASSIC_BOOK,
     _OCM_SING_SONG,
     _PF_ALL_TAGS,
@@ -69,6 +81,7 @@ from thenos.ais.hydrogen import (
     _PF_HAS_ACQUIRE,
     _PF_HAS_ALLOWS_E,
     _PF_HAS_AWAKE_OPP_TERM,
+    _PF_HAS_BLIND_QP,
     _PF_HAS_BUBLY,
     _PF_HAS_CARD_PLAY,
     _PF_HAS_CK_END_DAY,
@@ -103,7 +116,13 @@ from thenos.ais.hydrogen import (
     _QGLOB_NONE,
     _QSYN_NEG_SMB,
     _QSYN_NONE,
+    _RELAX_EXTRA_TAGS,
     _SIG_MARKER_KEYS,
+    _TAG_BIT,
+    _TMF_ALL_ADD,
+    _TMF_FIRST_MUL2,
+    _TMF_FIRST_OUTDOORS,
+    _TMF_TAG_ADD,
     _TRUNK_CONSUMER_TITLES,
     _TRUNK_REORDER_TITLES,
     HydrogenAI,
@@ -113,8 +132,10 @@ from thenos.ais.hydrogen import (
     _build_w_arr_only,
     _build_wanted_and_ctx,
     _card_allows_extra_plays,
+    _compute_granted_tag_mask,
     _ensure_hydrogen_caches,
     _eval_q_const_with_arr,
+    _eval_q_syn_with_ctx,
     _evaluate_istanbul_discards_fast,
     _get_card_meta,
     _get_hydrogen_sim_game_cls,
@@ -184,9 +205,7 @@ _EUCHRE_TAG_MASK: int = _MASK_FOOD | _MASK_BOARD_GAME
 _PHOTO_TAG_MASK: int = _MASK_SOCIAL | _MASK_RELAX
 _INPLACE_PF_EXCLUDE: int = (
     _PF_HAS_GENERIC_TOM_PLAY
-    | _PF_ALL_TAGS
     | _PF_HAS_GENERIC_CARD_PLAY
-    | _PF_HAS_COPIED
 )
 _OPP_TODAY_DYNAMIC_PF: int = (
     _PF_HAS_AWAKE_OPP_TERM | _PF_HAS_COMPLEX_END_DAY | _PF_HAS_SIG_MARKER
@@ -207,6 +226,351 @@ _SIMPLE_SCORE_EXCL_PF: int = (
     | _PF_HAS_BUBLY
     | _PF_HAS_CUSTOM_TOM_FUN_MOD
 )
+_INC_SCORE_EXCL_PF: int = (
+    _PF_ALL_TAGS
+    | _PF_HAS_COPIED
+    | _PF_HAS_NONADD_FUN_MOD
+    | _PF_HAS_PLAYED_IS_TOM
+    | _PF_MAY_HAVE_TAG_MARKERS
+    | _PF_HAS_CUSTOM_TOM_FUN_MOD
+)
+_INC_DYNAMIC_FV_SLUGS: frozenset[str] = frozenset(
+    {
+        "carcassonne",
+        "couch-tube",
+        "7-wonders",
+        "newfangled-tres-fute",
+        "fit-to-print",
+        "play-with-the-kids",
+    }
+)
+_INC_CAND_AFTER_ONLY_MF: frozenset[int] = frozenset(
+    {
+        _MF_AFTER_TAG_ADD,
+        _MF_AFTER_ALL_ADD,
+        _MF_AFTER_ALL_MUL2,
+        _MF_NEXT_CARD_MUL,
+        _MF_NEXT_CARD_ADD,
+        _MF_NEXT_TAG_ADD,
+        _MF_NEXT_TAG_COST_ADD,
+        _MF_NEXT_TAG_MUL2,
+        _MF_ADE,
+        _MF_CND,
+    }
+)
+_INC_CAND_ALLOWED_MF: frozenset[int] = _INC_CAND_AFTER_ONLY_MF | frozenset(
+    {
+        _MF_BEFORE_TAG_ADD,
+        _MF_BEFORE_ALL_ADD,
+        _MF_OTHER_TAGS_ADD,
+    }
+)
+_INC_UNSET = object()
+
+
+def _add_after_tag_mod(
+    after_single: list[int],
+    after_multi_list: list[tuple[int, int]],
+    mm: int,
+    mp: int,
+) -> None:
+    if mm and (mm & (mm - 1)) == 0:
+        after_single[mm.bit_length() - 1] += mp
+    elif mm:
+        after_multi_list.append((mm, mp))
+
+
+def _build_inc_score_info(
+    state: Game,
+    player_index: int,
+    s_pf: int,
+    meta_by_slug: dict[str, _HydrogenDefnMeta],
+    base_scored_hint: int | None = None,
+) -> (
+    tuple[
+        int,
+        list[int],
+        list[int],
+        tuple[tuple[int, int], ...],
+        tuple[tuple[int, int], ...],
+        int,
+        bool,
+        tuple[CardInstance, ...],
+        int,
+    ]
+    | None
+):
+    if s_pf & _INC_SCORE_EXCL_PF:
+        return None
+    s_player = state.players[player_index]
+    s_played = s_player.played_today
+    n_p = len(s_played)
+    if n_p >= 60:
+        return None
+    tag_cnts = [0, 0, 0, 0, 0, 0, 0, 0]
+    after_single = [0, 0, 0, 0, 0, 0, 0, 0]
+    after_multi_list: list[tuple[int, int]] = []
+    after_cost_list: list[tuple[int, int]] = []
+    after_all = 0
+    has_after_mod = False
+    has_tom_first_mul2 = False
+    has_tom_fm = bool(s_pf & _PF_HAS_TOM_FUN_MOD) and bool(s_player.tomorrow_cards)
+    if has_tom_fm:
+        for tc in s_player.tomorrow_cards:
+            tcm = tc.markers
+            tm = (
+                meta_by_slug[tc.definition.slug]
+                if (not tcm or "_copied_definition" not in tcm)
+                else _get_card_meta(tc)
+            )
+            tk = tm.tom_mod_fun_kind
+            if tk == _TMF_ALL_ADD:
+                after_all += tm.tom_mod_fun_param
+                has_after_mod = True
+            elif tk == _TMF_TAG_ADD:
+                _add_after_tag_mod(
+                    after_single,
+                    after_multi_list,
+                    tm.tom_mod_fun_mask,
+                    tm.tom_mod_fun_param,
+                )
+                has_after_mod = True
+            elif tk == _TMF_FIRST_OUTDOORS:
+                if n_p == 0:
+                    after_single[_MASK_OUTDOORS.bit_length() - 1] += (
+                        tm.tom_mod_fun_param
+                    )
+                    has_after_mod = True
+            elif tk == _TMF_FIRST_MUL2:
+                if n_p == 0:
+                    return None
+                has_tom_first_mul2 = True
+            elif tk != 0:
+                return None
+    has_tom_act = bool(s_pf & _PF_HAS_TOM_ACTION)
+    next_tom_list: list[CardInstance] = []
+    need_full_score = bool(
+        n_p
+        and (s_pf & (_PF_HAS_FUN_MOD | _PF_HAS_TOM_FUN_MOD | _PF_HAS_FUN_VAL))
+    )
+    base_scored = 0
+    suffix_mask = 0
+    dyn_fv_packed = 0
+    for p_i in range(n_p - 1, -1, -1):
+        pc = s_played[p_i]
+        pslug = pc.definition.slug
+        pm = meta_by_slug[pslug]
+        if pm.has_fun_val:
+            if pslug == "decaf":
+                dyn_fv_packed += 1
+            elif pslug == "wrestle-the-kids":
+                dyn_fv_packed += 1 << 6
+            elif pslug == "wakesurf":
+                dyn_fv_packed += 1 << 12
+            elif pslug == "drop-a-ski":
+                dyn_fv_packed += 1 << 18
+            elif pslug in _INC_DYNAMIC_FV_SLUGS:
+                return None
+        if pm.has_fun_mod:
+            fk = pm.mod_fun_kind
+            if fk == _MF_AFTER_TAG_ADD or fk == _MF_OTHER_TAGS_ADD:
+                _add_after_tag_mod(
+                    after_single,
+                    after_multi_list,
+                    pm.mod_fun_mask,
+                    pm.mod_fun_param,
+                )
+                has_after_mod = True
+            elif fk == _MF_AFTER_ALL_ADD:
+                after_all += pm.mod_fun_param
+                has_after_mod = True
+            elif fk == _MF_NEXT_CARD_ADD:
+                if p_i == n_p - 1:
+                    after_all += pm.mod_fun_param
+                    has_after_mod = True
+            elif fk == _MF_NEXT_TAG_ADD:
+                mm = pm.mod_fun_mask
+                if not (suffix_mask & mm):
+                    _add_after_tag_mod(
+                        after_single,
+                        after_multi_list,
+                        mm,
+                        pm.mod_fun_param,
+                    )
+                    has_after_mod = True
+            elif fk == _MF_NEXT_TAG_COST_ADD:
+                mm = pm.mod_fun_mask
+                if not (suffix_mask & mm):
+                    after_cost_list.append((mm, pm.mod_fun_param))
+                    has_after_mod = True
+            elif fk == _MF_CND:
+                marked = pc.markers.get("target_card") if pc.markers else None
+                if (
+                    isinstance(marked, CardInstance)
+                    and marked.markers.get("energy_cube")
+                    and any(
+                        marked in opp.played_today
+                        for opp in state.players
+                        if opp is not s_player
+                    )
+                ):
+                    mm_c = marked.markers
+                    if mm_c and "_all_tags" in mm_c and mm_c["_all_tags"]:
+                        after_multi_list.append((0xFF, 2))
+                        has_after_mod = True
+                    else:
+                        m_mask_c, m_ok_c = _tags_to_mask(marked.tags)
+                        if not m_ok_c:
+                            return None
+                        if m_mask_c:
+                            _add_after_tag_mod(
+                                after_single, after_multi_list, m_mask_c, 2
+                            )
+                            has_after_mod = True
+            elif fk not in (
+                _MF_BEFORE_TAG_ADD,
+                _MF_BEFORE_ALL_ADD,
+                _MF_NOS_BOOK,
+            ):
+                return None
+        if not need_full_score:
+            base_scored += pm.base_fun
+        for b in pm.sorted_tag_bits:
+            tag_cnts[b] += 1
+        suffix_mask |= pm.tag_mask
+        if has_tom_act and pm.has_tomorrow_action:
+            next_tom_list.append(pc)
+    if next_tom_list:
+        next_tom_list.reverse()
+    if dyn_fv_packed and has_tom_first_mul2:
+        return None
+    if need_full_score:
+        if base_scored_hint is not None:
+            base_scored = base_scored_hint
+        else:
+            base_scored, nt_fast = state.score_played_today_fast(player_index)  # type: ignore[attr-defined]
+            return (
+                base_scored,
+                tag_cnts,
+                after_single,
+                tuple(after_multi_list),
+                tuple(after_cost_list),
+                after_all,
+                has_after_mod,
+                tuple(nt_fast),
+                dyn_fv_packed,
+            )
+    return (
+        base_scored,
+        tag_cnts,
+        after_single,
+        tuple(after_multi_list),
+        tuple(after_cost_list),
+        after_all,
+        has_after_mod,
+        tuple(next_tom_list),
+        dyn_fv_packed,
+    )
+
+
+def _compute_inc_pre_scored(
+    inc_info: tuple[
+        int,
+        list[int],
+        list[int],
+        tuple[tuple[int, int], ...],
+        tuple[tuple[int, int], ...],
+        int,
+        bool,
+        tuple[CardInstance, ...],
+        int,
+    ],
+    state: Game,
+    s_player: PlayerState,
+    s_pf: int,
+    cand_card: CardInstance,
+    cand_meta: _HydrogenDefnMeta,
+    prior_played: Sequence[CardInstance],
+    prior_len: int,
+    meta_by_slug: dict[str, _HydrogenDefnMeta],
+    delta_e: int = 0,
+    new_h_len: int = -1,
+) -> tuple[int, tuple[CardInstance, ...]] | None:
+    if cand_meta.played_board_flags & (
+        _PF_ALL_TAGS
+        | _PF_HAS_COPIED
+        | _PF_HAS_PLAYED_IS_TOM
+        | _PF_MAY_HAVE_TAG_MARKERS
+    ):
+        return None
+    if cand_meta.has_fun_mod and cand_meta.mod_fun_kind not in _INC_CAND_ALLOWED_MF:
+        return None
+    (
+        base_sc,
+        tag_cnts,
+        after_single,
+        after_multi,
+        after_cost,
+        after_all,
+        has_after_mod,
+        next_tom,
+        dyn_fv_packed,
+    ) = inc_info
+    if not cand_meta.has_fun_val:
+        delta = cand_meta.base_fun
+    elif cand_meta.fun_val_kind == _FV_BUBLY:
+        delta = cand_meta.base_fun + (2 if (s_pf & _PF_GAVE_ENERGY) else 0)
+    else:
+        delta = cand_meta.beh.fun_value(state, s_player, cand_card)
+    if dyn_fv_packed:
+        if delta_e:
+            decaf_c = dyn_fv_packed & 0x3F
+            if decaf_c:
+                delta += decaf_c * delta_e
+        wrestle_c = (dyn_fv_packed >> 6) & 0x3F
+        if wrestle_c:
+            delta -= wrestle_c
+        if new_h_len == 0:
+            wakesurf_c = (dyn_fv_packed >> 12) & 0x3F
+            if wakesurf_c:
+                delta += 6 * wakesurf_c
+            drop_ski_c = (dyn_fv_packed >> 18) & 0x3F
+            if drop_ski_c:
+                delta -= 5 * drop_ski_c
+        elif new_h_len == 1:
+            drop_ski_c = (dyn_fv_packed >> 18) & 0x3F
+            if drop_ski_c:
+                delta += 5 * drop_ski_c
+    if has_after_mod:
+        delta += after_all
+        for b_t in cand_meta.sorted_tag_bits:
+            delta += after_single[b_t]
+        if after_multi:
+            c_tmask = cand_meta.tag_mask
+            for mm, mp in after_multi:
+                if c_tmask & mm:
+                    delta += mp
+        if after_cost:
+            c_tmask = cand_meta.tag_mask
+            c_cost = cand_meta.cost
+            for mm, mp in after_cost:
+                if c_tmask & mm:
+                    delta += mp * c_cost
+    if cand_meta.has_fun_mod:
+        ck = cand_meta.mod_fun_kind
+        if ck == _MF_BEFORE_ALL_ADD:
+            delta += cand_meta.mod_fun_param * prior_len
+        elif ck == _MF_BEFORE_TAG_ADD or ck == _MF_OTHER_TAGS_ADD:
+            mm = cand_meta.mod_fun_mask
+            mp = cand_meta.mod_fun_param
+            if mm and (mm & (mm - 1)) == 0:
+                delta += mp * tag_cnts[mm.bit_length() - 1]
+            elif mm:
+                for p_i in range(prior_len):
+                    if meta_by_slug[prior_played[p_i].definition.slug].tag_mask & mm:
+                        delta += mp
+    cur_nt = (next_tom + (cand_card,)) if cand_meta.has_tomorrow_action else next_tom
+    return (base_sc + delta, cur_nt)
 _HAND_TO_TRUNK_TITLES: frozenset[str] = frozenset(
     {"Tell a Story", "Last Year's Shirt"}
 )
@@ -288,6 +652,7 @@ _INPLACE_OP_BY_SLUG: dict[str, int] = {
     "the-crew": 3,
     "paddleboard": 4,
     "morning-coffee": 5,
+    "afternoon-coffee": 5,
     "sleep-in": 6,
     "butter-tarts": 7,
     "wurstchen": 8,
@@ -433,18 +798,28 @@ def _resolve_inplace_on_play(
         return (0, 0, False, False, None)
     if op == 25:
         return (0, 0, False, False, None) if len(s_hand) == 1 else None
-    if not s_no_allows_e:
-        return None
-    if op == 24:
-        return (3, 0, False, False, None) if len(s_hand) == 1 else None
-    if op == 5:
-        return (3, 0, False, False, None)
     if op == 6:
+        if not s_no_allows_e:
+            return None
         if cand_meta.has_can_play and not cand_meta.beh.can_play(
             state, s_player, cand_card
         ):
             return None
         return (2, 0, False, False, None)
+    if op == 24:
+        return (
+            (3 if s_no_allows_e else 0, 0, False, False, None)
+            if len(s_hand) == 1
+            else None
+        )
+    if not s_no_allows_e:
+        if op == 14 and (s_pf & _PF_HAS_COPIED):
+            return None
+        if op in (5, 7, 8, 9, 10, 11, 12, 13, 14, 15):
+            return (0, 0, False, False, None)
+        return None
+    if op == 5:
+        return (3, 0, False, False, None)
     if op == 7:
         rem_e = orig_e - known_cost
         return (rem_e if rem_e > 0 else 0, 0, False, False, None)
@@ -457,49 +832,130 @@ def _resolve_inplace_on_play(
             if pc.definition.cost >= 5:
                 return (3, 0, False, False, None)
         return (0, 0, False, False, None)
-    if s_pf & (_PF_MAY_HAVE_TAG_MARKERS | _PF_HAS_COPIED):
-        return None
+    has_t_markers = bool(s_pf & _PF_MAY_HAVE_TAG_MARKERS)
     if op == 9:
         cnt = 0
         for pc in s_played:
-            if meta_by_slug[pc.definition.slug].tag_mask & _MASK_EXERCISE:
+            if not has_t_markers or not pc.markers:
+                m_p = meta_by_slug[pc.definition.slug].tag_mask
+            else:
+                pm = pc.markers
+                if "_all_tags" in pm and pm["_all_tags"]:
+                    m_p = _ALL_TAGS_BITMASK
+                elif "_extra_tags" in pm and pm["_extra_tags"]:
+                    et = pm["_extra_tags"]
+                    m_p = (
+                        (meta_by_slug[pc.definition.slug].tag_mask | _MASK_RELAX)
+                        if et == _RELAX_EXTRA_TAGS
+                        else _tags_to_mask(pc.tags)[0]
+                    )
+                else:
+                    m_p = meta_by_slug[pc.definition.slug].tag_mask
+            if m_p & _MASK_EXERCISE:
                 cnt += 1
         return (cnt, 0, False, False, None)
     if op == 10:
         cnt = 0
         for pc in s_played:
-            if meta_by_slug[pc.definition.slug].tag_mask & _MASK_OUTDOORS:
+            if not has_t_markers or not pc.markers:
+                m_p = meta_by_slug[pc.definition.slug].tag_mask
+            else:
+                pm = pc.markers
+                if "_all_tags" in pm and pm["_all_tags"]:
+                    m_p = _ALL_TAGS_BITMASK
+                elif "_extra_tags" in pm and pm["_extra_tags"]:
+                    et = pm["_extra_tags"]
+                    m_p = (
+                        (meta_by_slug[pc.definition.slug].tag_mask | _MASK_RELAX)
+                        if et == _RELAX_EXTRA_TAGS
+                        else _tags_to_mask(pc.tags)[0]
+                    )
+                else:
+                    m_p = meta_by_slug[pc.definition.slug].tag_mask
+            if m_p & _MASK_OUTDOORS:
                 cnt += 1
         return (cnt, 0, False, False, None)
     if op == 11:
         cnt = 0
         for pc in s_played:
-            if meta_by_slug[pc.definition.slug].tag_mask & _MASK_RELAX:
+            if not has_t_markers or not pc.markers:
+                m_p = meta_by_slug[pc.definition.slug].tag_mask
+            else:
+                pm = pc.markers
+                if "_all_tags" in pm and pm["_all_tags"]:
+                    m_p = _ALL_TAGS_BITMASK
+                elif "_extra_tags" in pm and pm["_extra_tags"]:
+                    et = pm["_extra_tags"]
+                    m_p = (
+                        (meta_by_slug[pc.definition.slug].tag_mask | _MASK_RELAX)
+                        if et == _RELAX_EXTRA_TAGS
+                        else _tags_to_mask(pc.tags)[0]
+                    )
+                else:
+                    m_p = meta_by_slug[pc.definition.slug].tag_mask
+            if m_p & _MASK_RELAX:
                 cnt += 1
         return (cnt * 2, 0, False, False, None)
     if op == 12:
         for pc in s_played:
-            if meta_by_slug[pc.definition.slug].tag_mask & _MASK_FOOD:
+            if not has_t_markers or not pc.markers:
+                m_p = meta_by_slug[pc.definition.slug].tag_mask
+            else:
+                pm = pc.markers
+                if "_all_tags" in pm and pm["_all_tags"]:
+                    m_p = _ALL_TAGS_BITMASK
+                elif "_extra_tags" in pm and pm["_extra_tags"]:
+                    et = pm["_extra_tags"]
+                    m_p = (
+                        (meta_by_slug[pc.definition.slug].tag_mask | _MASK_RELAX)
+                        if et == _RELAX_EXTRA_TAGS
+                        else _tags_to_mask(pc.tags)[0]
+                    )
+                else:
+                    m_p = meta_by_slug[pc.definition.slug].tag_mask
+            if m_p & _MASK_FOOD:
                 return (3, 0, False, False, None)
         return (0, 0, False, False, None)
     if op == 13:
         for pc in s_played:
-            if meta_by_slug[pc.definition.slug].tag_mask & _MASK_FOOD:
+            if not has_t_markers or not pc.markers:
+                m_p = meta_by_slug[pc.definition.slug].tag_mask
+            else:
+                pm = pc.markers
+                if "_all_tags" in pm and pm["_all_tags"]:
+                    m_p = _ALL_TAGS_BITMASK
+                elif "_extra_tags" in pm and pm["_extra_tags"]:
+                    et = pm["_extra_tags"]
+                    m_p = (
+                        (meta_by_slug[pc.definition.slug].tag_mask | _MASK_RELAX)
+                        if et == _RELAX_EXTRA_TAGS
+                        else _tags_to_mask(pc.tags)[0]
+                    )
+                else:
+                    m_p = meta_by_slug[pc.definition.slug].tag_mask
+            if m_p & _MASK_FOOD:
                 return (2, 0, False, False, None)
         return (0, 0, False, False, None)
     if op == 15:
-        gain = (
-            2
-            if (
-                s_played
-                and (
-                    meta_by_slug[s_played[-1].definition.slug].tag_mask
-                    & _MASK_OUTDOORS
+        if not s_played:
+            return (0, 0, False, False, None)
+        pc_last = s_played[-1]
+        if not has_t_markers or not pc_last.markers:
+            m_last = meta_by_slug[pc_last.definition.slug].tag_mask
+        else:
+            pm = pc_last.markers
+            if "_all_tags" in pm and pm["_all_tags"]:
+                m_last = _ALL_TAGS_BITMASK
+            elif "_extra_tags" in pm and pm["_extra_tags"]:
+                et = pm["_extra_tags"]
+                m_last = (
+                    (meta_by_slug[pc_last.definition.slug].tag_mask | _MASK_RELAX)
+                    if et == _RELAX_EXTRA_TAGS
+                    else _tags_to_mask(pc_last.tags)[0]
                 )
-            )
-            else 0
-        )
-        return (gain, 0, False, False, None)
+            else:
+                m_last = meta_by_slug[pc_last.definition.slug].tag_mask
+        return (2 if (m_last & _MASK_OUTDOORS) else 0, 0, False, False, None)
     return None
 
 
@@ -597,7 +1053,7 @@ def _compute_blocked_tag_mask(
                         )
                     ):
                         blocked |= _MASK_EXERCISE
-                elif mf_k == _MF_GENERIC:
+                elif mf_k == _MF_GENERIC or mf_k == _MF_CND:
                     return 0xFF
                 cm_k = m.cost_mod_kind
                 if (
@@ -1068,9 +1524,20 @@ _OSMIUM_RESERVE_CACHE_MAX = 262144
 _OSMIUM_LARGE_RESERVE_CACHE_MAX = 65536
 _OSMIUM_RESERVE_EVAL_CACHE: dict[tuple | int, float] = {}
 _OSMIUM_LARGE_RESERVE_CACHE: dict[tuple | int, float] = {}
+_OSMIUM_CONT_CACHE: dict[tuple, float] = {}
+_OSMIUM_CONT_CACHE_MAX = 262144
 _OSMIUM_CONT_SPECIAL_MSET_MASK = 0
+_OSMIUM_ADE_MSET_MASK = 0
 _OSMIUM_CONT_AFTER_MSET_MASK = 0
 _OSMIUM_NEUTRAL3_MSET_MASK = 0
+_OSMIUM_WANTED_HAND_MSET_MASK = 0
+_OSMIUM_WANTED_PLAYED_MSET_MASK = 0
+_OSMIUM_PICK1_CACHE: dict[tuple, float] = {}
+_OSMIUM_PICK1_CACHE_MAX = 131072
+_OSMIUM_CONT_AFTER_SUMMARY: dict[
+    int, tuple[int, tuple[float, ...] | float, float, int]
+] = {}
+_OSMIUM_CONT_AFTER_SUMMARY_MAX = 32768
 _CONT_CACHE_EXCL_PF = _PF_ALL_TAGS | _PF_MAY_HAVE_TAG_MARKERS | _PF_HAS_COPIED
 _OSMIUM_SIM_GAME_CLS_CACHED: type | None = None
 
@@ -1131,46 +1598,75 @@ _SLUG_RANK_GETTER = attrgetter("slug_rank")
 
 
 def _init_cont_special_masks() -> None:
-    """Populate title-multiset bitmasks for continuation caching."""
-    global _OSMIUM_CONT_SPECIAL_MSET_MASK
+    """Populate title-multiset bitmasks for continuation and wanted-card caching."""
+    global _OSMIUM_CONT_SPECIAL_MSET_MASK, _OSMIUM_ADE_MSET_MASK
     global _OSMIUM_CONT_AFTER_MSET_MASK, _OSMIUM_NEUTRAL3_MSET_MASK
+    global _OSMIUM_WANTED_HAND_MSET_MASK, _OSMIUM_WANTED_PLAYED_MSET_MASK
     _OSMIUM_NEUTRAL3_MSET_MASK = 31 * _OSMIUM_TITLE_MSET_BIT_BY_SLUG.get(
         "_beryllium_neutral_3", 0
+    )
+    _OSMIUM_ADE_MSET_MASK = (
+        31 * _OSMIUM_TITLE_MSET_BIT_BY_SLUG["after-dinner-entertainment"]
     )
     _OSMIUM_CONT_SPECIAL_MSET_MASK = (
         sum(
             31 * _OSMIUM_TITLE_MSET_BIT_BY_SLUG[s]
             for s in (
-                "after-dinner-entertainment",
                 "dates-first-nos",
                 "cities-and-knights",
                 "epic-prank",
-                "nos-shirt",
             )
         )
         | _OSMIUM_NEUTRAL3_MSET_MASK
     )
     cont_after_m = 0
-    for m_ca in _HYDROGEN_META_BY_SLUG.values():
+    hand_w_m = 0
+    played_w_m = 0
+    for slug_m, m_ca in _HYDROGEN_META_BY_SLUG.items():
+        bit_m = _OSMIUM_TITLE_MSET_BIT_BY_SLUG.get(slug_m, 0)
+        if not bit_m:
+            continue
+        bits5 = 31 * bit_m
         if m_ca.played_board_flags & _PF_HAS_CONT_AFTER:
-            cont_after_m |= 31 * _OSMIUM_TITLE_MSET_BIT_BY_SLUG.get(m_ca.slug, 0)
+            cont_after_m |= bits5
+        if m_ca.wanted_idx_hand_deltas:
+            hand_w_m |= bits5
+        if m_ca.wanted_idx_played_deltas:
+            played_w_m |= bits5
     _OSMIUM_CONT_AFTER_MSET_MASK = cont_after_m
+    _OSMIUM_WANTED_HAND_MSET_MASK = hand_w_m
+    _OSMIUM_WANTED_PLAYED_MSET_MASK = played_w_m
 
 
 def _ensure_osmium_caches() -> None:
     global _OSMIUM_SIM_GAME_CLS_CACHED
+    if "OsmiumAI" in globals():
+        OsmiumAI._inline_res_expected = (
+            OsmiumAI,
+            _OSMIUM_RESERVE_EVAL_CACHE,
+            _OSMIUM_LARGE_RESERVE_CACHE,
+        )
     if (
         _OSMIUM_SPEC_BY_SLUG
         and _NEUTRAL_Q_OK_D0
         and _OSMIUM_SIM_GAME_CLS_CACHED is not None
         and _OSMIUM_CONT_SPECIAL_MSET_MASK
+        and _OSMIUM_ADE_MSET_MASK
         and _OSMIUM_CONT_AFTER_MSET_MASK
+        and _OSMIUM_WANTED_HAND_MSET_MASK
+        and _OSMIUM_WANTED_PLAYED_MSET_MASK
     ):
         return
     _ensure_hydrogen_caches()
     _OSMIUM_SIM_GAME_CLS_CACHED = _get_hydrogen_sim_game_cls()
     if (
-        (not _OSMIUM_CONT_SPECIAL_MSET_MASK or not _OSMIUM_CONT_AFTER_MSET_MASK)
+        (
+            not _OSMIUM_CONT_SPECIAL_MSET_MASK
+            or not _OSMIUM_ADE_MSET_MASK
+            or not _OSMIUM_CONT_AFTER_MSET_MASK
+            or not _OSMIUM_WANTED_HAND_MSET_MASK
+            or not _OSMIUM_WANTED_PLAYED_MSET_MASK
+        )
         and _OSMIUM_TITLE_MSET_BIT_BY_SLUG
     ):
         _init_cont_special_masks()
@@ -1791,15 +2287,126 @@ def _suitcase_pick1_edge(
         and len(player.played_today) < 250
         and tom_unmarked
     ):
-        w_arr, w_mask = _build_w_arr_only(player)
-        vals = [
-            (
-                _eval_q_const_with_arr(sp[1], w_arr, w_mask, is_d6_edge)
-                if len(sp) == 2
-                else _eval_plain_sc_spec(sp, w_arr, w_mask)
+        has_s_plain = False
+        for sp_chk in _sc_plain:
+            if len(sp_chk) == 2 and sp_chk[0] == "S":
+                has_s_plain = True
+                break
+        pick1_cache = _OSMIUM_PICK1_CACHE
+        pk: tuple | None = None
+        if not has_s_plain:
+            w_arr, w_mask = _build_w_arr_only(player)
+            if _sc_costs is not None:
+                sc_slugs = (
+                    (
+                        sc[0].definition.slug,
+                        sc[1].definition.slug,
+                        sc[2].definition.slug,
+                        sc[3].definition.slug,
+                    )
+                    if len(sc) == 4
+                    else tuple(c.definition.slug for c in sc)
+                )
+                pk = (is_d6_edge, sc_slugs, _sc_costs, tuple(w_arr))
+                hit_pk = pick1_cache.get(pk)
+                if hit_pk is not None:
+                    return hit_pk
+            vals = [
+                (
+                    _eval_q_const_with_arr(sp[1], w_arr, w_mask, is_d6_edge)
+                    if len(sp) == 2
+                    else _eval_plain_sc_spec(sp, w_arr, w_mask)
+                )
+                for sp in _sc_plain
+            ]
+        else:
+            days_left_edge = DAY_COUNT - sim.day
+            pz_edge = not (sim._p_flags[player_index] & _PF_HAS_PLAYED_IS_TOM)  # type: ignore[attr-defined]
+            wanted_s, ctx_s = _build_wanted_and_ctx(
+                player,
+                True,
+                _build_dict=False,
+                _plain_zones=pz_edge,
             )
-            for sp in _sc_plain
-        ]
+            if ctx_s.w_arr is None or not ctx_s.all_canonical:
+                vals = [
+                    _hydrogen_quick_card_desirability(
+                        sim,
+                        player_index,
+                        sc[i],
+                        wanted_s,
+                        cost=(
+                            _sc_costs[i]
+                            if (_sc_costs is not None and _sc_costs[i] is not None)
+                            else sim.energy_cost(player_index, sc[i])
+                        ),
+                        _ctx=ctx_s,
+                        _in_hand=False,
+                        _meta=_sc_metas[i] if _sc_metas is not None else None,
+                    )
+                    for i in range(len(sc))
+                ]
+            else:
+                w_arr_s = ctx_s.w_arr
+                w_mask_s = ctx_s.w_mask
+                if _sc_costs is not None:
+                    sc_slugs = (
+                        (
+                            sc[0].definition.slug,
+                            sc[1].definition.slug,
+                            sc[2].definition.slug,
+                            sc[3].definition.slug,
+                        )
+                        if len(sc) == 4
+                        else tuple(c.definition.slug for c in sc)
+                    )
+                    dl_pk = (
+                        0
+                        if is_d6_edge
+                        else (3 if days_left_edge >= 3 else days_left_edge)
+                    )
+                    pk = (
+                        "S",
+                        dl_pk,
+                        sc_slugs,
+                        _sc_costs,
+                        tuple(w_arr_s),
+                        ctx_s.hand_tag_cnts,
+                        ctx_s.played_tag_cnts,
+                        ctx_s.hand_mask_1,
+                    )
+                    hit_pk = pick1_cache.get(pk)
+                    if hit_pk is not None:
+                        return hit_pk
+                vals = [
+                    (
+                        _eval_q_const_with_arr(
+                            sp[1], w_arr_s, w_mask_s, is_d6_edge
+                        )
+                        if len(sp) == 2 and sp[0] == "Q"
+                        else (
+                            _eval_q_syn_with_ctx(
+                                sp[1], ctx_s, days_left_edge, False
+                            )
+                            if len(sp) == 2
+                            else _eval_plain_sc_spec(sp, w_arr_s, w_mask_s)
+                        )
+                    )
+                    for sp in _sc_plain
+                ]
+        vals.sort(reverse=True)
+        if len(vals) >= 4:
+            later = 0.50 * vals[1] + 0.32 * vals[2] + 0.18 * vals[3]
+        elif len(vals) >= 2:
+            later = sum(vals[1:]) / (len(vals) - 1)
+        else:
+            later = vals[0]
+        res_pk = max(0.0, vals[0] - later)
+        if pk is not None:
+            if len(pick1_cache) >= _OSMIUM_PICK1_CACHE_MAX:
+                pick1_cache.clear()
+            pick1_cache[pk] = res_pk
+        return res_pk
     else:
         sc_plain_tags = False
         if _sc_metas is not None and is_canon and player.character is None:
@@ -1813,9 +2420,30 @@ def _suitcase_pick1_edge(
                     sc_plain_tags = False
                     break
         build_dict = not sc_plain_tags
-        wanted, ctx = _build_wanted_and_ctx(
-            player, is_canon, _build_dict=build_dict
+        plain_zones_edge = (
+            is_canon
+            and player.character is None
+            and not sim._has_nonplain_hand  # type: ignore[attr-defined]
+            and not (
+                sim._p_flags[player_index]  # type: ignore[attr-defined]
+                & (
+                    _PF_HAS_COPIED
+                    | _PF_ALL_TAGS
+                    | _PF_MAY_HAVE_TAG_MARKERS
+                    | _PF_HAS_PLAYED_IS_TOM
+                )
+            )
+            and len(player.hand) < 250
+            and len(player.played_today) < 250
+            and tom_unmarked
         )
+        wanted, ctx = _build_wanted_and_ctx(
+            player,
+            is_canon,
+            _build_dict=build_dict,
+            _plain_zones=plain_zones_edge,
+        )
+        days_left_edge = DAY_COUNT - sim.day
         if (
             _sc_plain is not None
             and is_canon
@@ -1833,31 +2461,50 @@ def _suitcase_pick1_edge(
         ):
             w_arr = ctx.w_arr
             w_mask = ctx.w_mask
-            vals = [
-                (
-                    (
+            vals = []
+            for i, sp in enumerate(_sc_plain):
+                if sp is not None:
+                    vals.append(
                         _eval_q_const_with_arr(sp[1], w_arr, w_mask, is_d6_edge)
-                        if len(sp) == 2
-                        else _eval_plain_sc_spec(sp, w_arr, w_mask)
+                        if len(sp) == 2 and sp[0] == "Q"
+                        else (
+                            _eval_q_syn_with_ctx(
+                                sp[1], ctx, days_left_edge, False
+                            )
+                            if len(sp) == 2
+                            else _eval_plain_sc_spec(sp, w_arr, w_mask)
+                        )
                     )
-                    if sp is not None
-                    else _hydrogen_quick_card_desirability(
-                        sim,
-                        player_index,
-                        sc[i],
-                        wanted,
-                        cost=(
-                            _sc_costs[i]
-                            if (_sc_costs is not None and _sc_costs[i] is not None)
-                            else sim.energy_cost(player_index, sc[i])
-                        ),
-                        _ctx=ctx,
-                        _in_hand=False,
-                        _meta=_sc_metas[i] if _sc_metas is not None else None,
+                else:
+                    c_sc = sc[i]
+                    c_val = (
+                        _sc_costs[i]
+                        if (_sc_costs is not None and _sc_costs[i] is not None)
+                        else sim.energy_cost(player_index, c_sc)
                     )
-                )
-                for i, sp in enumerate(_sc_plain)
-            ]
+                    m_sc = _sc_metas[i] if _sc_metas is not None else None
+                    if (
+                        m_sc is not None
+                        and m_sc.q_syn_fast_ok
+                        and c_val == m_sc.cost
+                        and not c_sc.markers
+                    ):
+                        vals.append(
+                            _eval_q_syn_with_ctx(m_sc, ctx, days_left_edge, False)
+                        )
+                    else:
+                        vals.append(
+                            _hydrogen_quick_card_desirability(
+                                sim,
+                                player_index,
+                                c_sc,
+                                wanted,
+                                cost=c_val,
+                                _ctx=ctx,
+                                _in_hand=False,
+                                _meta=m_sc,
+                            )
+                        )
         else:
             costs = (
                 _sc_costs
@@ -1868,19 +2515,65 @@ def _suitcase_pick1_edge(
                     else None
                 )
             )
-            vals = [
-                _hydrogen_quick_card_desirability(
-                    sim,
-                    player_index,
-                    sc[i],
-                    wanted,
-                    cost=costs[i] if costs is not None else None,
-                    _ctx=ctx,
-                    _in_hand=False,
-                    _meta=_sc_metas[i] if _sc_metas is not None else None,
-                )
-                for i in range(len(sc))
-            ]
+            fast_syn_else = (
+                is_canon
+                and player.character is None
+                and sim.daily_condition is None
+                and ctx.all_canonical
+                and ctx.wanted_ref is wanted
+                and ctx.w_arr is not None
+                and costs is not None
+                and _sc_metas is not None
+            )
+            if fast_syn_else:
+                w_arr_e = ctx.w_arr  # type: ignore[assignment]
+                w_mask_e = ctx.w_mask
+                vals = []
+                for i in range(len(sc)):
+                    c_sc = sc[i]
+                    m_sc = _sc_metas[i]  # type: ignore[index]
+                    c_i = costs[i]  # type: ignore[index]
+                    if not c_sc.markers and c_i == m_sc.cost:
+                        if m_sc.q_const_eligible:
+                            vals.append(
+                                _eval_q_const_with_arr(
+                                    m_sc, w_arr_e, w_mask_e, is_d6_edge
+                                )
+                            )
+                            continue
+                        if m_sc.q_syn_fast_ok:
+                            vals.append(
+                                _eval_q_syn_with_ctx(
+                                    m_sc, ctx, days_left_edge, False
+                                )
+                            )
+                            continue
+                    vals.append(
+                        _hydrogen_quick_card_desirability(
+                            sim,
+                            player_index,
+                            c_sc,
+                            wanted,
+                            cost=c_i,
+                            _ctx=ctx,
+                            _in_hand=False,
+                            _meta=m_sc,
+                        )
+                    )
+            else:
+                vals = [
+                    _hydrogen_quick_card_desirability(
+                        sim,
+                        player_index,
+                        sc[i],
+                        wanted,
+                        cost=costs[i] if costs is not None else None,
+                        _ctx=ctx,
+                        _in_hand=False,
+                        _meta=_sc_metas[i] if _sc_metas is not None else None,
+                    )
+                    for i in range(len(sc))
+                ]
     vals.sort(reverse=True)
     if len(vals) >= 4:
         later = 0.50 * vals[1] + 0.32 * vals[2] + 0.18 * vals[3]
@@ -3425,7 +4118,25 @@ def _awake_opp_new_cards_adjustment(
             else _effective_card_title(c)
         )
         if eff_t == "7 Wonders":
-            own_bg = sum(1 for pc in played_today if "Board Game" in pc.tags)
+            if (
+                is_hsim
+                and terminal_sim._all_canonical_defs  # type: ignore[attr-defined]
+                and not (
+                    terminal_sim._p_flags[player_index]  # type: ignore[attr-defined]
+                    & (
+                        _PF_ALL_TAGS
+                        | _PF_MAY_HAVE_TAG_MARKERS
+                        | _PF_HAS_COPIED
+                    )
+                )
+            ):
+                meta_slug_7w = _HYDROGEN_META_BY_SLUG
+                own_bg = 0
+                for pc in played_today:
+                    if meta_slug_7w[pc.definition.slug].tag_mask & _MASK_BOARD_GAME:
+                        own_bg += 1
+            else:
+                own_bg = sum(1 for pc in played_today if "Board Game" in pc.tags)
             left_idx = (player_index - 1) % n_players
             right_idx = (player_index + 1) % n_players
             left_opp = players[left_idx]
@@ -3457,8 +4168,18 @@ def _awake_opp_new_cards_adjustment(
                 and own_bg > right_bg
                 and (not left_opp.asleep or not right_opp.asleep)
             ):
-                p_left = _poisson_beat_bg(left_opp, left_bg, own_bg)
-                p_right = _poisson_beat_bg(right_opp, right_bg, own_bg)
+                if _opp_cache is not None:
+                    w7_key = ("7w_p", own_bg)
+                    miss_7w = _opp_cache.get(w7_key)
+                    if miss_7w is None:
+                        p_left = _poisson_beat_bg(left_opp, left_bg, own_bg)
+                        p_right = _poisson_beat_bg(right_opp, right_bg, own_bg)
+                        miss_7w = 1.0 - p_left * p_right
+                        _opp_cache[w7_key] = miss_7w
+                else:
+                    p_left = _poisson_beat_bg(left_opp, left_bg, own_bg)
+                    p_right = _poisson_beat_bg(right_opp, right_bg, own_bg)
+                    miss_7w = 1.0 - p_left * p_right
                 mult = 1
                 if c_idx == 0 and any(
                     _effective_card_title(tc) == "Epic Prank"
@@ -3473,7 +4194,7 @@ def _awake_opp_new_cards_adjustment(
                 for p_i in range(c_idx):
                     if _effective_card_title(played_today[p_i]) == "Bring a Friend":
                         mult *= 2
-                adj -= 4.0 * float(mult) * (1.0 - p_left * p_right)
+                adj -= 4.0 * float(mult) * miss_7w
         elif eff_t == "Solo":
             if solo_rescored_ids is not None:
                 if id(c) not in solo_rescored_ids:
@@ -3512,22 +4233,72 @@ def _awake_opp_new_cards_adjustment(
                     )
                 can_score_solo = my_day_fun >= max_opp_day_fun
             if can_score_solo:
-                solo_fun = max(0, terminal_sim.card_fun(player_index, c))
+                if (
+                    is_hsim
+                    and terminal_sim._all_canonical_defs  # type: ignore[attr-defined]
+                    and terminal_sim.daily_condition is None
+                    and player.character is None
+                    and not c.is_tomorrow
+                    and not m
+                    and not (
+                        terminal_sim._p_flags[player_index]  # type: ignore[attr-defined]
+                        & (
+                            _PF_HAS_FUN_MOD
+                            | _PF_HAS_TOM_FUN_MOD
+                            | _PF_HAS_COPIED
+                            | _PF_ALL_TAGS
+                            | _PF_MAY_HAVE_TAG_MARKERS
+                        )
+                    )
+                ):
+                    solo_fun = 3
+                else:
+                    solo_fun = max(0, terminal_sim.card_fun(player_index, c))
                 if solo_fun > 0:
-                    p_win_day = 1.0
-                    for idx in range(n_players):
-                        if idx == player_index or players[idx].asleep:
-                            continue
-                        opp_proj = _opp_proj(idx)
-                        scale = 2.0 + 0.35 * min(
-                            float(players[idx].energy), 7.0
+                    if (
+                        _opp_cache is not None
+                        and is_hsim
+                        and all(
+                            idx == player_index
+                            or players[idx].asleep
+                            or not (terminal_sim._p_flags[idx] & opp_cache_mask)  # type: ignore[attr-defined]
+                            for idx in range(n_players)
                         )
-                        z = max(
-                            -12.0,
-                            min(12.0, (my_day_fun - opp_proj + 0.5) / scale),
-                        )
-                        p_win_day *= 1.0 / (1.0 + math.exp(-z))
-                    adj -= float(solo_fun) * (1.0 - p_win_day)
+                    ):
+                        solo_ck = ("solo_p", my_day_fun)
+                        miss_solo = _opp_cache.get(solo_ck)
+                        if miss_solo is None:
+                            p_win_day = 1.0
+                            for idx in range(n_players):
+                                if idx == player_index or players[idx].asleep:
+                                    continue
+                                opp_proj = _opp_proj(idx)
+                                scale = 2.0 + 0.35 * min(
+                                    float(players[idx].energy), 7.0
+                                )
+                                z = max(
+                                    -12.0,
+                                    min(12.0, (my_day_fun - opp_proj + 0.5) / scale),
+                                )
+                                p_win_day *= 1.0 / (1.0 + math.exp(-z))
+                            miss_solo = 1.0 - p_win_day
+                            _opp_cache[solo_ck] = miss_solo
+                    else:
+                        p_win_day = 1.0
+                        for idx in range(n_players):
+                            if idx == player_index or players[idx].asleep:
+                                continue
+                            opp_proj = _opp_proj(idx)
+                            scale = 2.0 + 0.35 * min(
+                                float(players[idx].energy), 7.0
+                            )
+                            z = max(
+                                -12.0,
+                                min(12.0, (my_day_fun - opp_proj + 0.5) / scale),
+                            )
+                            p_win_day *= 1.0 / (1.0 + math.exp(-z))
+                        miss_solo = 1.0 - p_win_day
+                    adj -= float(solo_fun) * miss_solo
         elif eff_t == "Epic Prank":
             if terminal_sim.day < DAY_COUNT and any(
                 tc.instance_id == c.instance_id for tc in next_tomorrow_cards
@@ -3636,16 +4407,20 @@ def _preserve_trunk_loop_flags(
     child: Game, player_index: int, state_pf: int
 ) -> None:
     cur_pf = child._p_flags[player_index]  # type: ignore[attr-defined]
-    req_pf = state_pf & (_PF_HAS_LOOP2 | _PF_HAS_SIG_MARKER)
+    req_pf = state_pf & (_PF_HAS_LOOP2 | _PF_HAS_SIG_MARKER | _PF_HAS_BLIND_QP)
     if (cur_pf & req_pf) != req_pf:
         add_pf = 0
         for pc_m in child.players[player_index].played_today:
             m_pm = pc_m.markers
             if not m_pm:
                 continue
-            if "_trunk_risk_adj" in m_pm or "_blind_quacks" in m_pm:
+            if "_trunk_risk_adj" in m_pm:
                 add_pf |= _PF_HAS_LOOP2 | _PF_HAS_SIG_MARKER
-            elif "_blind_cutlery_ev" in m_pm or "_blind_poker" in m_pm:
+            if "_blind_quacks" in m_pm:
+                add_pf |= _PF_HAS_LOOP2 | _PF_HAS_SIG_MARKER | _PF_HAS_BLIND_QP
+            elif "_blind_poker" in m_pm:
+                add_pf |= _PF_HAS_LOOP2 | _PF_HAS_BLIND_QP
+            elif "_blind_cutlery_ev" in m_pm:
                 add_pf |= _PF_HAS_LOOP2
         if add_pf:
             child._p_flags[player_index] |= add_pf  # type: ignore[attr-defined]
@@ -3841,7 +4616,20 @@ class OsmiumAI(HydrogenAI):
     DRAFT_BEAM_WIDTH = 16
     DAY6_DRAFT_BEAM_WIDTH = 24
     DRAFT_SAMPLES = 3
+    _inline_res_expected: tuple[type, dict, dict] | None = None
+    _has_iridium_loop2: bool = False
     _reserve_eval_cache = _OSMIUM_RESERVE_EVAL_CACHE
+    _large_reserve_eval_cache = _OSMIUM_LARGE_RESERVE_CACHE
+
+    def _iridium_loop2_adj(
+        self,
+        terminal_sim: Game,
+        player_index: int,
+        *,
+        _unseen_cache: dict | None = None,
+        _world_id: int = -1,
+    ) -> float:
+        return 0.0
 
     def __init__(self, rng: random.Random | None = None) -> None:
         super().__init__(rng)
@@ -3849,15 +4637,20 @@ class OsmiumAI(HydrogenAI):
         self._draft_opp_pending_draws: tuple[int, int, int, int] | None = None
         self._last_eval_day_fun_sim: Game | None = None
         self._last_eval_day_fun: float | None = None
+        self._last_eval_scored_today: int | None = None
         self._known_trunk_discard_len: int = -1
         self._known_trunk_discard_ids: tuple[int, ...] = ()
         self._known_trunk_played_ids: tuple[frozenset[int], ...] = ()
         self._known_trunk_suit_ids: frozenset[int] = frozenset()
         if type(self) is OsmiumAI:
             self.__dict__.pop("_reserve_eval_cache", None)
-        elif "_reserve_eval_cache" not in type(self).__dict__:
-            # Keep subclasses isolated from the shared OsmiumAI reserve cache.
-            self._reserve_eval_cache = {}
+            self.__dict__.pop("_large_reserve_eval_cache", None)
+        else:
+            # Keep subclasses isolated from the shared OsmiumAI reserve caches.
+            if "_reserve_eval_cache" not in type(self).__dict__:
+                self._reserve_eval_cache = {}
+            if "_large_reserve_eval_cache" not in type(self).__dict__:
+                self._large_reserve_eval_cache = {}
 
     def _clear_live_known_trunk(self) -> None:
         self._known_trunk_state = None
@@ -4312,6 +5105,8 @@ class OsmiumAI(HydrogenAI):
         _h_res_mset: int = -1,
         _ctx_ok: bool = False,
         _sc_ok: bool = False,
+        _pre_scored: tuple[int, Sequence[CardInstance]] | None = None,
+        _world_id: int = -1,
     ) -> float:
         players = terminal_sim.players
         player = players[player_index]
@@ -4446,6 +5241,7 @@ class OsmiumAI(HydrogenAI):
                     can_inline_end_day = False
                     break
         my_day_fun_pre: float | None = None
+        eval_scored_today: int | None = None
         if can_inline_end_day:
             inline_end_day = True
             start_of_scoring = (
@@ -4457,9 +5253,13 @@ class OsmiumAI(HydrogenAI):
             prev_scores = terminal_sim._fun_at_start_of_scoring
             terminal_sim._fun_at_start_of_scoring = start_of_scoring
             try:
-                scored_today, next_tomorrow_cards = (
-                    terminal_sim.score_played_today_fast(player_index)  # type: ignore[attr-defined]
-                )
+                if _pre_scored is not None:
+                    scored_today, next_tomorrow_cards = _pre_scored
+                else:
+                    scored_today, next_tomorrow_cards = (
+                        terminal_sim.score_played_today_fast(player_index)  # type: ignore[attr-defined]
+                    )
+                eval_scored_today = scored_today
                 baseline = (
                     terminal_sim._fun_at_start_of_day
                     if terminal_sim._fun_at_start_of_day is not None
@@ -4559,7 +5359,29 @@ class OsmiumAI(HydrogenAI):
                                 solo_beats = False
                                 break
                         if solo_beats:
-                            solo_bonus_total += terminal_sim.card_fun(player_index, c)
+                            if (
+                                is_hsim
+                                and terminal_sim._all_canonical_defs  # type: ignore[attr-defined]
+                                and terminal_sim.daily_condition is None
+                                and player.character is None
+                                and not c.is_tomorrow
+                                and not cm
+                                and not (
+                                    pf
+                                    & (
+                                        _PF_HAS_FUN_MOD
+                                        | _PF_HAS_TOM_FUN_MOD
+                                        | _PF_HAS_COPIED
+                                        | _PF_ALL_TAGS
+                                        | _PF_MAY_HAVE_TAG_MARKERS
+                                    )
+                                )
+                            ):
+                                solo_bonus_total += 3
+                            else:
+                                solo_bonus_total += terminal_sim.card_fun(
+                                    player_index, c
+                                )
                             if solo_rescored_ids is None:
                                 solo_rescored_ids = {id(c)}
                             else:
@@ -4597,7 +5419,9 @@ class OsmiumAI(HydrogenAI):
                     if c.effective_behavior.has_tomorrow_action
                 ]
         else:
-            if is_hsim and terminal_sim._all_canonical_defs:  # type: ignore[attr-defined]
+            if _pre_scored is not None:
+                scored_today, next_tomorrow_cards = _pre_scored
+            elif is_hsim and terminal_sim._all_canonical_defs:  # type: ignore[attr-defined]
                 if (
                     terminal_sim.daily_condition is None
                     and player.character is None
@@ -4637,6 +5461,7 @@ class OsmiumAI(HydrogenAI):
                         if getattr(c_beh, "has_tomorrow_action", False):
                             next_tomorrow_cards.append(c)
                 terminal_sim._fun_at_start_of_scoring = prev_scores
+            eval_scored_today = scored_today
             my_day_fun_pre = (
                 float(
                     (
@@ -4777,7 +5602,17 @@ class OsmiumAI(HydrogenAI):
                     _known_has_target=is_hsim,
                 )
 
+        self._last_eval_scored_today = eval_scored_today
         if terminal_sim.day >= DAY_COUNT:
+            if has_loop2 and self._has_iridium_loop2:
+                today_total_fun += self._iridium_loop2_adj(
+                    terminal_sim,
+                    player_index,
+                    _unseen_cache=_ftb_ctx[15]
+                    if (ctx_matches and len(_ftb_ctx) >= 16)
+                    else None,
+                    _world_id=_world_id,
+                )
             return today_total_fun
         self._last_eval_day_fun_sim = terminal_sim
         self._last_eval_day_fun = my_day_fun_pre
@@ -4798,6 +5633,7 @@ class OsmiumAI(HydrogenAI):
         if ctx_matches:
             ftb_len = len(_ftb_ctx)
             f_dict = _ftb_ctx[5]
+            b_dict = _ftb_ctx[16] if ftb_len >= 17 else f_dict
             has_sc_ctx = _sc_ok or (
                 ftb_len >= 9 and terminal_sim.suitcase is _ftb_ctx[6]
             )
@@ -4805,18 +5641,36 @@ class OsmiumAI(HydrogenAI):
             if has_fast_ctx:
                 p_cache = _ftb_ctx[12]
                 p_win = p_cache.get(my_proj_h)
-                if p_win is None:
-                    p_win = self._next_day_starter_prob(
-                        terminal_sim, player_index, my_proj_h
-                    )
-                    p_cache[my_proj_h] = p_win
                 sc_ids = _ftb_ctx[7]
+                if p_win is None:
+                    if ftb_len >= 17:
+                        pkey = ("p", my_proj_h, sc_ids)
+                        p_win = f_dict.get(pkey)
+                        if p_win is None:
+                            p_win = self._next_day_starter_prob(
+                                terminal_sim, player_index, my_proj_h
+                            )
+                            f_dict[pkey] = p_win
+                    else:
+                        p_win = self._next_day_starter_prob(
+                            terminal_sim, player_index, my_proj_h
+                        )
+                    p_cache[my_proj_h] = p_win
             else:
-                sc_ids = (
-                    _ftb_ctx[7]
-                    if has_sc_ctx
-                    else tuple(c.instance_id for c in terminal_sim.suitcase)
-                )
+                if has_sc_ctx:
+                    sc_ids = _ftb_ctx[7]
+                else:
+                    sc_t = terminal_sim.suitcase
+                    sc_ids = (
+                        (
+                            sc_t[0].instance_id,
+                            sc_t[1].instance_id,
+                            sc_t[2].instance_id,
+                            sc_t[3].instance_id,
+                        )
+                        if len(sc_t) == 4
+                        else tuple(c.instance_id for c in sc_t)
+                    )
                 pkey = ("p", my_proj_h, sc_ids)
                 p_win = f_dict.get(pkey)
                 if p_win is None:
@@ -4831,11 +5685,10 @@ class OsmiumAI(HydrogenAI):
                     type(self)._suitcase_pick1_bonus
                     is OsmiumAI._suitcase_pick1_bonus
                 )
-                if (
-                    has_sc_ctx
-                    and ftb_len >= 11
+                sc_metas_dyn: tuple | None = None
+                bm_eligible = (
+                    ftb_len >= 11
                     and use_osmium_pick1
-                    and _ftb_ctx[9] is not None
                     and is_hsim
                     and terminal_sim._all_canonical_defs  # type: ignore[attr-defined]
                     and not terminal_sim._has_nonplain_hand  # type: ignore[attr-defined]
@@ -4850,7 +5703,8 @@ class OsmiumAI(HydrogenAI):
                     )
                     and len(player.hand) <= 30
                     and len(played_today) <= 30
-                ):
+                )
+                if has_sc_ctx and _ftb_ctx[9] is not None and bm_eligible:
                     if _h_mset >= 0 and _p_mset >= 0:
                         h_mset = _h_mset
                         p_mset = _p_mset
@@ -4864,7 +5718,24 @@ class OsmiumAI(HydrogenAI):
                             p_mset += mset_tid[pc.definition.slug]
                     if has_fast_ctx and player.tomorrow_cards is _ftb_ctx[14]:
                         bm_cache = _ftb_ctx[13]
-                        bm_key = (h_mset, p_mset)
+                        if (
+                            ftb_len >= 18 and _ftb_ctx[17]
+                        ) or (
+                            12 <= ftb_len < 18
+                            and _ftb_ctx[11] is not None
+                            and None not in _ftb_ctx[11]
+                            and all(sp[0] != "S" for sp in _ftb_ctx[11])
+                        ):
+                            bm_key: tuple = (
+                                (
+                                    h_mset & _OSMIUM_WANTED_HAND_MSET_MASK,
+                                    p_mset & _OSMIUM_WANTED_PLAYED_MSET_MASK,
+                                )
+                                if not (pf & _PF_MAY_HAVE_TAG_MARKERS)
+                                else ("u", h_mset, p_mset)
+                            )
+                        else:
+                            bm_key = (h_mset, p_mset)
                         base_b = bm_cache.get(bm_key)
                         b_store_cache = bm_cache
                         b_store_key: object = bm_key
@@ -4875,8 +5746,8 @@ class OsmiumAI(HydrogenAI):
                             else tuple(c.instance_id for c in player.tomorrow_cards)
                         )
                         sc_bkey = ("bm", h_mset, p_mset, p_tom_ids, sc_ids)
-                        base_b = f_dict.get(sc_bkey)
-                        b_store_cache = f_dict
+                        base_b = b_dict.get(sc_bkey)
+                        b_store_cache = b_dict
                         b_store_key = sc_bkey
                 else:
                     p_tom_ids = (
@@ -4884,37 +5755,148 @@ class OsmiumAI(HydrogenAI):
                         if (ftb_len >= 9 and (ftb_len < 15 or player.tomorrow_cards is _ftb_ctx[14]))
                         else tuple(c.instance_id for c in player.tomorrow_cards)
                     )
-                    p_hand_ids = (
-                        ()
-                        if not player.hand
-                        else tuple(c.instance_id for c in player.hand)
-                    )
-                    sc_bkey = ("b", p_hand_ids, p_tom_ids, sc_ids)
-                    base_b = f_dict.get(sc_bkey)
-                    b_store_cache = f_dict
+                    bm2_ok = False
+                    bm2_all_q = False
+                    no_tom_cm = not (pf & _PF_HAS_TOM_COST_MOD)
+                    if (
+                        not has_sc_ctx
+                        and bm_eligible
+                        and not (pf & _PF_MAY_HAVE_TAG_MARKERS)
+                        and terminal_sim.suitcase
+                    ):
+                        sc_dyn = terminal_sim.suitcase
+                        meta_slug_d = _HYDROGEN_META_BY_SLUG
+                        m_list_d = []
+                        unmarked_d = True
+                        all_qs_d = (
+                            player.character is None
+                            and terminal_sim.daily_condition is None
+                        )
+                        all_q_d = all_qs_d
+                        for c_d in sc_dyn:
+                            if c_d.markers:
+                                unmarked_d = False
+                                break
+                            m_d = meta_slug_d[c_d.definition.slug]
+                            m_list_d.append(m_d)
+                            if all_qs_d:
+                                if m_d.has_own_cost_mod or not (
+                                    m_d.q_const_eligible or m_d.q_syn_fast_ok
+                                ):
+                                    all_qs_d = False
+                                    all_q_d = False
+                                elif all_q_d and not m_d.q_const_eligible:
+                                    all_q_d = False
+                        if unmarked_d:
+                            sc_metas_dyn = tuple(m_list_d)
+                            if all_qs_d:
+                                bm2_ok = True
+                                bm2_all_q = all_q_d
+                    if bm2_ok:
+                        if _h_mset >= 0 and _p_mset >= 0:
+                            h_mset = _h_mset
+                            p_mset = _p_mset
+                        else:
+                            mset_tid = _OSMIUM_TITLE_MSET_BIT_BY_SLUG
+                            h_mset = 0
+                            for hc in player.hand:
+                                h_mset += mset_tid[hc.definition.slug]
+                            p_mset = 0
+                            for pc in played_today:
+                                p_mset += mset_tid[pc.definition.slug]
+                        tom_unmarked_b = not player.tomorrow_cards
+                        if not tom_unmarked_b:
+                            tom_unmarked_b = True
+                            for tc_b in player.tomorrow_cards:
+                                if tc_b.markers:
+                                    tom_unmarked_b = False
+                                    break
+                        if bm2_all_q and no_tom_cm and tom_unmarked_b and sc_metas_dyn is not None:
+                            sc_slugs_d = (
+                                (
+                                    sc_metas_dyn[0].slug,
+                                    sc_metas_dyn[1].slug,
+                                    sc_metas_dyn[2].slug,
+                                    sc_metas_dyn[3].slug,
+                                )
+                                if len(sc_metas_dyn) == 4
+                                else tuple(m.slug for m in sc_metas_dyn)
+                            )
+                            sc_bkey = (
+                                "bm2q",
+                                h_mset & _OSMIUM_WANTED_HAND_MSET_MASK,
+                                p_mset & _OSMIUM_WANTED_PLAYED_MSET_MASK,
+                                p_tom_ids,
+                                sc_slugs_d,
+                            )
+                        else:
+                            sc_bkey = ("bm2", h_mset, p_mset, p_tom_ids, sc_ids)
+                    else:
+                        p_hand_ids = (
+                            ()
+                            if not player.hand
+                            else tuple(c.instance_id for c in player.hand)
+                        )
+                        sc_bkey = ("b", p_hand_ids, p_tom_ids, sc_ids)
+                    base_b = b_dict.get(sc_bkey)
+                    b_store_cache = b_dict
                     b_store_key = sc_bkey
                 if base_b is None:
                     if use_osmium_pick1:
                         no_sc_mod = not (pf & (_PF_HAS_PLAYED_COST_MOD | _PF_ALL_TAGS))
-                        sc_pre_costs = (
-                            _ftb_ctx[9]
-                            if (has_sc_ctx and ftb_len >= 11 and no_sc_mod)
-                            else None
-                        )
-                        sc_pre_metas = (
-                            _ftb_ctx[10]
-                            if (has_sc_ctx and ftb_len >= 11)
-                            else None
-                        )
-                        sc_pre_plain = (
-                            _ftb_ctx[11]
-                            if (
-                                has_sc_ctx
-                                and no_sc_mod
-                                and ftb_len >= 12
+                        if has_sc_ctx and ftb_len >= 11 and no_sc_mod:
+                            sc_pre_costs = _ftb_ctx[9]
+                        elif (
+                            not has_sc_ctx
+                            and bm2_ok
+                            and no_sc_mod
+                            and no_tom_cm
+                            and sc_metas_dyn is not None
+                        ):
+                            sc_pre_costs = (
+                                (
+                                    sc_metas_dyn[0].cost,
+                                    sc_metas_dyn[1].cost,
+                                    sc_metas_dyn[2].cost,
+                                    sc_metas_dyn[3].cost,
+                                )
+                                if len(sc_metas_dyn) == 4
+                                else tuple(m.cost for m in sc_metas_dyn)
                             )
-                            else None
-                        )
+                        else:
+                            sc_pre_costs = None
+                        if has_sc_ctx and ftb_len >= 11:
+                            sc_pre_metas = _ftb_ctx[10]
+                        elif (
+                            not has_sc_ctx
+                            and sc_metas_dyn is None
+                            and is_hsim
+                            and terminal_sim._all_canonical_defs  # type: ignore[attr-defined]
+                            and terminal_sim.suitcase
+                            and all(not c.markers for c in terminal_sim.suitcase)
+                        ):
+                            meta_slug_d = _HYDROGEN_META_BY_SLUG
+                            sc_pre_metas = tuple(
+                                meta_slug_d[c.definition.slug]
+                                for c in terminal_sim.suitcase
+                            )
+                        else:
+                            sc_pre_metas = sc_metas_dyn
+                        if has_sc_ctx and no_sc_mod and ftb_len >= 12:
+                            sc_pre_plain = _ftb_ctx[11]
+                        elif (
+                            not has_sc_ctx
+                            and bm2_ok
+                            and no_sc_mod
+                            and no_tom_cm
+                            and sc_metas_dyn is not None
+                        ):
+                            sc_pre_plain = tuple(
+                                ("Q" if m.q_const_eligible else "S", m)
+                                for m in sc_metas_dyn
+                            )
+                        else:
+                            sc_pre_plain = None
                         base_b = self._suitcase_pick1_bonus(
                             terminal_sim,
                             player_index,
@@ -4940,8 +5922,17 @@ class OsmiumAI(HydrogenAI):
             player.hand.extend(returned_to_hand)
         try:
             reserve_value: float | None = None
+            _res_pre_key: int | tuple | None = None
+            _res_pre_h_mset = _h_res_mset
             days_left_eval = DAY_COUNT - terminal_sim.day
             nt_eval = len(next_tomorrow_cards)
+            exp_res = self._inline_res_expected
+            inline_res_ok = (
+                exp_res is not None
+                and type(self) is exp_res[0]
+                and self._reserve_eval_cache is exp_res[1]
+                and self._large_reserve_eval_cache is exp_res[2]
+            )
             if (
                 eval_sim is terminal_sim
                 and nt_eval <= 2
@@ -4952,9 +5943,10 @@ class OsmiumAI(HydrogenAI):
                 and terminal_sim._all_canonical_defs  # type: ignore[attr-defined]
                 and _hydrogen_mod._ALL_CANONICAL_META_TAGS_OK
                 and not terminal_sim._has_marked_hand  # type: ignore[attr-defined]
-                and type(self) is OsmiumAI
-                and self._reserve_eval_cache is _OSMIUM_RESERVE_EVAL_CACHE
+                and inline_res_ok
             ):
+                small_res_cache = exp_res[1]
+                large_res_cache = exp_res[2]
                 tom_r_eval = 0
                 tom_key2: tuple[int, int] | None = None
                 tom_inline_ok = True
@@ -5011,16 +6003,15 @@ class OsmiumAI(HydrogenAI):
                                     hand_mset += mset_by_slug[
                                         c_h.definition.slug
                                     ]
-                            reserve_value = _OSMIUM_LARGE_RESERVE_CACHE.get(
-                                (days_left_eval, hand_mset, tom_key2)
-                            )
+                            _res_pre_h_mset = hand_mset
+                            _res_pre_key = (days_left_eval, hand_mset, tom_key2)
+                            reserve_value = large_res_cache.get(_res_pre_key)
                     elif nh == 0:
                         if nt_eval == 0:
                             reserve_value = 0.0
                         else:
-                            reserve_value = _OSMIUM_RESERVE_EVAL_CACHE.get(
-                                days_left_eval | (tom_r_eval << 4)
-                            )
+                            _res_pre_key = days_left_eval | (tom_r_eval << 4)
+                            reserve_value = small_res_cache.get(_res_pre_key)
                     elif nh <= 3:
                         rank_by_slug = _OSMIUM_RANK_BY_SLUG
                         if nh == 1:
@@ -5044,9 +6035,10 @@ class OsmiumAI(HydrogenAI):
                                 if r0 > r1:
                                     r0, r1 = r1, r0
                             small_packed = (r0 << 13) | (r1 << 22) | (r2 << 31)
-                        reserve_value = _OSMIUM_RESERVE_EVAL_CACHE.get(
+                        _res_pre_key = (
                             days_left_eval | (tom_r_eval << 4) | small_packed
                         )
+                        reserve_value = small_res_cache.get(_res_pre_key)
                     elif nh <= 30:
                         if _h_res_mset >= 0:
                             hand_mset = _h_res_mset
@@ -5055,20 +6047,30 @@ class OsmiumAI(HydrogenAI):
                             hand_mset = 0
                             for c_h in p_hand:
                                 hand_mset += mset_by_slug[c_h.definition.slug]
+                        _res_pre_h_mset = hand_mset
                         if nt_eval == 0:
-                            reserve_value = _OSMIUM_LARGE_RESERVE_CACHE.get(
-                                days_left_eval | hand_mset
-                            )
+                            _res_pre_key = days_left_eval | hand_mset
+                            reserve_value = large_res_cache.get(_res_pre_key)
                         else:
-                            reserve_value = _OSMIUM_LARGE_RESERVE_CACHE.get(
+                            _res_pre_key = (
                                 days_left_eval
                                 | 16
                                 | (tom_r_eval << 5)
                                 | hand_mset
                             )
+                            reserve_value = large_res_cache.get(_res_pre_key)
 
             if reserve_value is None:
-                if (
+                if inline_res_ok:
+                    reserve_value = self._evaluate_tomorrow_and_reserve_fast(
+                        eval_sim,
+                        player_index,
+                        next_tomorrow_cards,
+                        days_left=days_left_eval,
+                        _pre_key=_res_pre_key,
+                        _pre_h_mset=_res_pre_h_mset,
+                    )
+                elif (
                     eval_sim is terminal_sim
                     and type(self)._evaluate_tomorrow_and_reserve_fast
                     is not OsmiumAI._evaluate_tomorrow_and_reserve_fast
@@ -5094,7 +6096,25 @@ class OsmiumAI(HydrogenAI):
         finally:
             if returned_to_hand:
                 del player.hand[orig_h_len:]
-        return today_total_fun + first_to_bed_value + reserve_value
+        loop2_adj = (
+            self._iridium_loop2_adj(
+                terminal_sim,
+                player_index,
+                _unseen_cache=_ftb_ctx[15]
+                if (ctx_matches and len(_ftb_ctx) >= 16)
+                else None,
+                _world_id=_world_id,
+            )
+            if (
+                self._has_iridium_loop2
+                and (
+                    (not is_hsim and has_loop2)
+                    or (is_hsim and (pf & _PF_HAS_BLIND_QP))
+                )
+            )
+            else 0.0
+        )
+        return (today_total_fun + first_to_bed_value + reserve_value) + loop2_adj
 
     def _rollout_awake_opp_adjustment(
         self,
@@ -5208,6 +6228,8 @@ class OsmiumAI(HydrogenAI):
         next_tomorrow_cards: Sequence[CardInstance],
         *,
         days_left: int,
+        _pre_key: int | tuple | None = None,
+        _pre_h_mset: int = -1,
     ) -> float:
         player = sim.players[player_index]
         hand = player.hand
@@ -5217,6 +6239,61 @@ class OsmiumAI(HydrogenAI):
         spec_by_slug = _OSMIUM_SPEC_BY_SLUG
         if not spec_by_slug:
             _ensure_osmium_caches()
+
+        if _pre_key is not None:
+            nh = len(hand)
+            nt = len(next_tomorrow_cards)
+            if nt == 0:
+                tom_specs_pre: Sequence[_OsmiumCardSpec] | None = None
+            elif nt == 1:
+                tom_specs_pre = (
+                    spec_by_slug[next_tomorrow_cards[0].definition.slug],
+                )
+            else:
+                tom_specs_pre = (
+                    spec_by_slug[next_tomorrow_cards[0].definition.slug],
+                    spec_by_slug[next_tomorrow_cards[1].definition.slug],
+                )
+            main_cache = self._reserve_eval_cache
+            if main_cache is _OSMIUM_RESERVE_EVAL_CACHE and (nh >= 4 or nt >= 2):
+                target_cache = _OSMIUM_LARGE_RESERVE_CACHE
+                max_sz = _OSMIUM_LARGE_RESERVE_CACHE_MAX
+            else:
+                target_cache = main_cache
+                max_sz = _OSMIUM_RESERVE_CACHE_MAX
+            if nh == 0:
+                sorted_specs_pre: Sequence[_OsmiumCardSpec] = ()
+            elif nh == 1:
+                sorted_specs_pre = (spec_by_slug[hand[0].definition.slug],)
+            elif nh == 2:
+                s0 = spec_by_slug[hand[0].definition.slug]
+                s1 = spec_by_slug[hand[1].definition.slug]
+                sorted_specs_pre = (
+                    (s0, s1) if s0.slug_rank <= s1.slug_rank else (s1, s0)
+                )
+            elif nh == 3:
+                s0 = spec_by_slug[hand[0].definition.slug]
+                s1 = spec_by_slug[hand[1].definition.slug]
+                s2 = spec_by_slug[hand[2].definition.slug]
+                if s0.slug_rank > s1.slug_rank:
+                    s0, s1 = s1, s0
+                if s1.slug_rank > s2.slug_rank:
+                    s1, s2 = s2, s1
+                    if s0.slug_rank > s1.slug_rank:
+                        s0, s1 = s1, s0
+                sorted_specs_pre = (s0, s1, s2)
+            else:
+                sorted_specs_pre = sorted(
+                    (spec_by_slug[c_h.definition.slug] for c_h in hand),
+                    key=_SLUG_RANK_GETTER,
+                )
+            val_pre = _osmium_reserve_score_plain_specs(
+                sorted_specs_pre, tom_specs_pre, days_left
+            )
+            if len(target_cache) >= max_sz:
+                target_cache.clear()
+            target_cache[_pre_key] = val_pre
+            return val_pre
 
         if player.character is None and len(hand) <= 30 and 0 <= days_left <= 15:
             is_canon_sim = (
@@ -5377,6 +6454,8 @@ class OsmiumAI(HydrogenAI):
                 else:
                     target_cache = main_cache
                     max_sz = _OSMIUM_RESERVE_CACHE_MAX
+                    if (nh >= 4 or nt >= 2) and type(fast_key) is int:
+                        fast_key = ("L", fast_key)
 
                 cached_fast = target_cache.get(fast_key)
                 if cached_fast is not None:
@@ -5691,7 +6770,9 @@ class OsmiumAI(HydrogenAI):
                     child._known_trunk_state = None  # type: ignore[attr-defined]
                 child._trunk_keep_prob = 1.0  # type: ignore[attr-defined]
                 if is_hsim:
-                    child._p_flags[player_index] |= _PF_HAS_LOOP2  # type: ignore[attr-defined]
+                    child._p_flags[player_index] |= (  # type: ignore[attr-defined]
+                        _PF_HAS_LOOP2 | _PF_HAS_BLIND_QP
+                    )
                     if state_pf & _PF_HAS_SIG_MARKER:
                         _preserve_trunk_loop_flags(child, player_index, state_pf)
                 return child
@@ -5710,7 +6791,7 @@ class OsmiumAI(HydrogenAI):
                 child._trunk_keep_prob = 1.0  # type: ignore[attr-defined]
                 if is_hsim:
                     child._p_flags[player_index] |= (  # type: ignore[attr-defined]
-                        _PF_HAS_LOOP2 | _PF_HAS_SIG_MARKER
+                        _PF_HAS_LOOP2 | _PF_HAS_SIG_MARKER | _PF_HAS_BLIND_QP
                     )
                 return child
 
@@ -6017,6 +7098,7 @@ class OsmiumAI(HydrogenAI):
         base_turns_offset: int = 0,
         root_skipped_override: int | None = None,
         start_extra_active: bool = False,
+        _shared_opp_cache: dict | None = None,
     ) -> tuple[int | None, float]:
         if (
             type(self)._search_best_day_plan_with_table
@@ -6033,6 +7115,7 @@ class OsmiumAI(HydrogenAI):
                 root_skipped_override=root_skipped_override,
                 start_extra_active=start_extra_active,
                 _need_table=False,
+                _shared_opp_cache=_shared_opp_cache,
             )
             return best_action, best_val
         best_action, best_val, _ = self._search_best_day_plan_with_table(
@@ -6062,6 +7145,7 @@ class OsmiumAI(HydrogenAI):
         root_skipped_override: int | None = None,
         start_extra_active: bool = False,
         _need_table: bool = True,
+        _shared_opp_cache: dict | None = None,
     ) -> tuple[int | None, float, dict[int | None, tuple[float, Game]]]:
         """Adaptive day-scaled beam search with in-search sub-decision branching."""
         played_count = len(base_sim.players[player_index].played_today)
@@ -6090,9 +7174,14 @@ class OsmiumAI(HydrogenAI):
         need_table = is_live_play or _need_table
         is_day6 = base_sim.day >= DAY_COUNT
         if max_plays is None:
-            if is_day6 and played_count < 8:
+            if is_day6 and played_count < 4:
                 max_plays = self.DAY6_MAX_PLAYS
                 beam_width = self.DAY6_BEAM_WIDTH
+            elif is_day6 and played_count < 7:
+                max_plays = min(self.DAY6_MAX_PLAYS, max(8, 15 - played_count))
+                beam_width = min(
+                    self.DAY6_BEAM_WIDTH, max(36, self.DAY6_BEAM_WIDTH // 2)
+                )
             elif played_count >= 12:
                 max_plays = 6
                 beam_width = 10
@@ -6240,19 +7329,40 @@ class OsmiumAI(HydrogenAI):
                         ):
                             any_plain = True
                             plain_list.append(("Q", m))
+                        elif (
+                            not cm
+                            and m.q_syn_fast_ok
+                            and sc_base_costs[i] == m.cost
+                        ):
+                            any_plain = True
+                            plain_list.append(("S", m))
                         else:
                             plain_list.append(None)
                     if any_plain:
                         sc_plain_specs = tuple(plain_list)
+        sc_pl_all_q = (
+            sc_plain_specs is not None
+            and None not in sc_plain_specs
+            and all(sp[0] != "S" for sp in sc_plain_specs)
+        )
         ftb_ctx: tuple = (
             b_ps[0],
             b_ps[1],
             b_ps[2],
             b_ps[3],
             base_awake_opps,
-            {},
+            _shared_opp_cache if _shared_opp_cache is not None else {},
             b_sc,
-            tuple(c.instance_id for c in b_sc),
+            (
+                (
+                    b_sc[0].instance_id,
+                    b_sc[1].instance_id,
+                    b_sc[2].instance_id,
+                    b_sc[3].instance_id,
+                )
+                if len(b_sc) == 4
+                else tuple(c.instance_id for c in b_sc)
+            ),
             tuple(c.instance_id for c in base_player.tomorrow_cards),
             sc_base_costs,
             sc_base_metas,
@@ -6260,6 +7370,9 @@ class OsmiumAI(HydrogenAI):
             {},
             {},
             base_player.tomorrow_cards,
+            {},
+            {},
+            sc_pl_all_q,
         )
         best_by_action: dict[int | None, tuple[float, Game]] = {}
         turns_by_action: dict[int | None, int] = {}
@@ -6327,6 +7440,7 @@ class OsmiumAI(HydrogenAI):
                     _h_res_mset=root_h_res,
                     _ctx_ok=True,
                     _sc_ok=True,
+                    _world_id=0,
                 )
                 if use_fast_term
                 else self._evaluate_terminal_day(
@@ -6347,11 +7461,12 @@ class OsmiumAI(HydrogenAI):
             best_first_actions = []
 
         frontier: list[
-            tuple[int, object, float, int, bool, int, int, int, int, int, int, int, int]
+            tuple[int, object, float, int, bool, int, int, int, int, int, int, int, int, int | None]
         ] = []
         seen_best: dict[tuple, tuple[float, int]] = {}
         next_idx_by_sig: dict[tuple, int] = {}
         seen_pre_pure: dict[tuple[int, int, int], tuple[float, object, int, int | None]] = {}
+        seen_canon_dom: dict[tuple, tuple[float, int, int | None, int]] = {}
         seen_u_defs: set[int] = set()
         need_depth_1 = max_plays > 1
         use_fast_cont = (
@@ -6359,13 +7474,19 @@ class OsmiumAI(HydrogenAI):
             and type(self)._extra_continuation_bonus
             is HydrogenAI._extra_continuation_bonus
         )
-        cont_cache: dict[tuple[int, int, int], float] = {}
+        cont_cache = _OSMIUM_CONT_CACHE
         cont_special_mask = _OSMIUM_CONT_SPECIAL_MSET_MASK
+        ade_mset_mask = _OSMIUM_ADE_MSET_MASK
         cont_after_mask = _OSMIUM_CONT_AFTER_MSET_MASK
         cont_neutral3_mask = _OSMIUM_NEUTRAL3_MSET_MASK
-        if not cont_special_mask or not cont_after_mask:
+        if (
+            not cont_special_mask
+            or not ade_mset_mask
+            or not cont_after_mask
+        ):
             _ensure_osmium_caches()
             cont_special_mask = _OSMIUM_CONT_SPECIAL_MSET_MASK
+            ade_mset_mask = _OSMIUM_ADE_MSET_MASK
             cont_after_mask = _OSMIUM_CONT_AFTER_MSET_MASK
             cont_neutral3_mask = _OSMIUM_NEUTRAL3_MSET_MASK
         use_inplace_play = (
@@ -6373,8 +7494,136 @@ class OsmiumAI(HydrogenAI):
             and type(self)._simulate_play_step is OsmiumAI._simulate_play_step
             and type(self)._simulate_play_branches is OsmiumAI._simulate_play_branches
         )
+        res_exp_dom = self._inline_res_expected
+        use_dom_skip = (
+            use_fast_term
+            and no_cond_char_root
+            and res_exp_dom is not None
+            and type(self) is res_exp_dom[0]
+            and self._reserve_eval_cache is res_exp_dom[1]
+            and self._large_reserve_eval_cache is res_exp_dom[2]
+            and type(self)._first_to_bed_value is OsmiumAI._first_to_bed_value
+            and type(self)._suitcase_pick1_bonus is OsmiumAI._suitcase_pick1_bonus
+        )
         next_prefix_id = 1
         next_world_id = 1
+        world_id_by_key: dict[tuple, int] = {}
+        wid_flags: list[int] = [3]
+        base_trunk = base_sim.trunk
+        base_trunk_len = len(base_trunk)
+        base_trunk_0 = base_trunk[0] if base_trunk_len else None
+        base_disc = base_sim.discard
+        base_disc_len = len(base_disc)
+        base_disc_last = base_disc[-1] if base_disc_len else None
+
+        def _intern_world(
+            child: Game,
+            c_ps_w: Sequence[PlayerState],
+            parent_sim: Game,
+            parent_ps: Sequence[PlayerState],
+            parent_wid: int,
+        ) -> int:
+            nonlocal next_world_id
+            if (
+                child.suitcase is parent_sim.suitcase
+                and child.trunk is parent_sim.trunk
+                and child.discard is parent_sim.discard
+                and (player_index == 0 or c_ps_w[0] is parent_ps[0])
+                and (player_index == 1 or c_ps_w[1] is parent_ps[1])
+                and (player_index == 2 or c_ps_w[2] is parent_ps[2])
+                and (player_index == 3 or c_ps_w[3] is parent_ps[3])
+            ):
+                return parent_wid
+            same_opps_r = (
+                (player_index == 0 or c_ps_w[0] is b_ps[0])
+                and (player_index == 1 or c_ps_w[1] is b_ps[1])
+                and (player_index == 2 or c_ps_w[2] is b_ps[2])
+                and (player_index == 3 or c_ps_w[3] is b_ps[3])
+            )
+            same_sc_r = child.suitcase is base_sim.suitcase
+            w_flag = (1 if same_opps_r else 0) | (2 if same_sc_r else 0)
+            if same_opps_r and is_hsim_root:
+                sc_c = child.suitcase
+                if same_sc_r:
+                    sc_sig: int | tuple | None = -1
+                elif (
+                    not (
+                        sc_c[0].markers
+                        or sc_c[1].markers
+                        or sc_c[2].markers
+                        or sc_c[3].markers
+                    )
+                    if len(sc_c) == 4
+                    else all(not c.markers for c in sc_c)
+                ):
+                    sc_sig = (
+                        (
+                            sc_c[0].instance_id,
+                            sc_c[1].instance_id,
+                            sc_c[2].instance_id,
+                            sc_c[3].instance_id,
+                        )
+                        if len(sc_c) == 4
+                        else tuple(c.instance_id for c in sc_c)
+                    )
+                else:
+                    sc_sig = None
+                if sc_sig is not None:
+                    ct = child.trunk
+                    if ct is base_trunk:
+                        trunk_sig: int | None = -1
+                    elif child._known_trunk_state is None:  # type: ignore[attr-defined]
+                        nt = len(ct)
+                        if nt <= base_trunk_len and (
+                            nt == 0
+                            or (
+                                ct[0] is base_trunk_0
+                                and ct[-1] is base_trunk[nt - 1]
+                                and (nt < 2 or ct[-2] is base_trunk[nt - 2])
+                                and (nt < 3 or ct[-3] is base_trunk[nt - 3])
+                            )
+                        ):
+                            trunk_sig = nt
+                        else:
+                            trunk_sig = None
+                    else:
+                        trunk_sig = None
+                    if trunk_sig is not None:
+                        cd = child.discard
+                        if cd is base_disc:
+                            disc_sig: int | tuple | None = -1
+                        else:
+                            nd = len(cd)
+                            if nd >= base_disc_len and (
+                                base_disc_len == 0
+                                or cd[base_disc_len - 1] is base_disc_last
+                            ):
+                                disc_sig = tuple(
+                                    c.instance_id for c in cd[base_disc_len:]
+                                )
+                            else:
+                                disc_sig = None
+                        if sc_sig == -1 and trunk_sig == -1 and disc_sig == -1:
+                            return 0
+                        if disc_sig is not None:
+                            w_key = (sc_sig, trunk_sig, disc_sig)
+                            hit_wid = world_id_by_key.get(w_key)
+                            if hit_wid is not None:
+                                return hit_wid
+                            wid = next_world_id
+                            next_world_id += 1
+                            world_id_by_key[w_key] = wid
+                            wid_flags.append(w_flag)
+                            return wid
+            wid = next_world_id
+            next_world_id += 1
+            wid_flags.append(w_flag)
+            return wid
+        saw_kts_any = (
+            base_sim._known_trunk_state is not None  # type: ignore[attr-defined]
+            if is_hsim_root
+            else getattr(base_sim, "_known_trunk_state", None) is not None
+        )
         inplace_op_get = _INPLACE_OP_BY_SLUG.get
 
         def _credit_actions(
@@ -6462,6 +7711,7 @@ class OsmiumAI(HydrogenAI):
                     int,
                     int,
                     int,
+                    int | None,
                 ]
             ],
             fa_mask: int,
@@ -6482,8 +7732,9 @@ class OsmiumAI(HydrogenAI):
             c_h_tid: int,
             c_p_tid: int,
             c_h_res: int,
+            _pre_sig: tuple | None = None,
         ) -> tuple[int | None, object]:
-            nonlocal next_prefix_id
+            nonlocal next_prefix_id, saw_kts_any
             if need_table or stop_val >= best_value - 1e-8:
                 _credit_actions(fa_mask, stop_val, child_token, step_turns)
             added_nf_idx: int | None = None
@@ -6596,11 +7847,51 @@ class OsmiumAI(HydrogenAI):
             if cand_pure:
                 c_blocked_mask = prev_blocked
             elif is_canon_root and not (c_pf & _SAFE_COMM_PREFIX_EXCLUDE):
-                c_blocked_mask = (
-                    _compute_blocked_tag_mask(c_player, c_pf, meta_by_slug)
-                    if (c_pf & _BLOCKED_MASK_TRIGGERS)
-                    else 0
-                )
+                if c_pf & _BLOCKED_MASK_TRIGGERS:
+                    if c_pf & _PF_HAS_NEXT_TAG_MOD:
+                        if (
+                            child_st is parent_st
+                            and cand_meta is not None
+                            and prev_blocked != 0xFF
+                            and not (cand_meta.played_board_flags & _BLOCKED_MASK_TRIGGERS)
+                            and not (
+                                c_pf
+                                & (
+                                    _PF_ALL_TAGS
+                                    | _PF_MAY_HAVE_TAG_MARKERS
+                                    | _PF_HAS_COPIED
+                                    | _PF_HAS_GENERIC_TOM_PLAY
+                                )
+                            )
+                            and not (prev_blocked & cand_meta.tag_mask)
+                        ):
+                            c_blocked_mask = prev_blocked
+                        else:
+                            c_blocked_mask = _compute_blocked_tag_mask(
+                                c_player, c_pf, meta_by_slug
+                            )
+                    elif c_pf & (
+                        _PF_ALL_TAGS
+                        | _PF_MAY_HAVE_TAG_MARKERS
+                        | _PF_HAS_COPIED
+                        | _PF_HAS_GENERIC_TOM_PLAY
+                    ):
+                        c_blocked_mask = 0xFF
+                    else:
+                        c_blocked_mask = (
+                            (
+                                (_MASK_FOOD | _MASK_BOARD_GAME)
+                                if (c_pf & _PF_HAS_EUCHRE_AWARDS)
+                                else 0
+                            )
+                            | (
+                                (_MASK_SOCIAL | _MASK_RELAX)
+                                if (c_pf & _PF_HAS_PHOTO_SHOOT)
+                                else 0
+                            )
+                        )
+                else:
+                    c_blocked_mask = 0
             else:
                 c_blocked_mask = 0xFF
             c_has_kts = (
@@ -6608,7 +7899,13 @@ class OsmiumAI(HydrogenAI):
                 if is_hsim_root
                 else getattr(child_st, "_known_trunk_state", None) is not None
             )
-            if (
+            if c_has_kts:
+                saw_kts_any = True
+            is_c_sig = False
+            if _pre_sig is not None:
+                sig = _pre_sig
+                is_c_sig = True
+            elif (
                 no_cond_char_root
                 and c_blocked_mask == 0
                 and not (c_hflags & 3)
@@ -6647,6 +7944,7 @@ class OsmiumAI(HydrogenAI):
                         round(getattr(child_st, "_trunk_keep_prob", 1.0), 3),
                     )
                 else:
+                    is_c_sig = True
                     sig = (
                         "C",
                         child_wid,
@@ -6805,6 +8103,13 @@ class OsmiumAI(HydrogenAI):
                 )
             ):
                 seen_best[sig] = (stop_val, step_turns)
+                if use_dom_skip and is_c_sig:
+                    seen_canon_dom[sig] = (
+                        stop_val,
+                        step_turns,
+                        self._last_eval_scored_today,
+                        fa_mask,
+                    )
                 if use_fast_cont:
                     if (
                         is_canon_root
@@ -6816,15 +8121,33 @@ class OsmiumAI(HydrogenAI):
                         ce_b = c_player.energy
                         cont_val = stop_val + (ce_b if ce_b < 7 else 7) * 0.72
                     else:
-                        c_key: tuple[int, int, int] | None = None
+                        c_key: tuple | None = None
                         cached_cont: float | None = None
+                        has_bs_e = (
+                            bool(c_hflags & 4)
+                            and c_player.energy >= (c_hflags >> 3)
+                        )
+                        ade_active = False
+                        p_key_c = 0
                         if (
                             is_canon_root
+                            and c_player.character is None
                             and _hydrogen_mod._ALL_CANONICAL_META_TAGS_OK
                             and not child_st._has_nonplain_hand  # type: ignore[attr-defined]
-                            and not (c_pf & _CONT_CACHE_EXCL_PF)
+                            and not (
+                                c_pf
+                                & (
+                                    _CONT_CACHE_EXCL_PF
+                                    if has_bs_e
+                                    else _PF_HAS_COPIED
+                                )
+                            )
                             and len(c_hand) <= 30
                             and len(c_played) <= 30
+                            and not (
+                                c_played
+                                and c_played[-1].definition.slug == "nos-shirt"
+                            )
                         ):
                             if c_h_tid < 0:
                                 c_h_tid = 0
@@ -6835,37 +8158,245 @@ class OsmiumAI(HydrogenAI):
                                 for pc in c_played:
                                     c_p_tid += mset_tid[pc.definition.slug]
                             if (c_p_tid & cont_special_mask) == 0:
-                                has_bs_e = bool(c_hflags & 4) and c_player.energy >= (
-                                    c_hflags >> 3
+                                if c_p_tid & ade_mset_mask:
+                                    has_food_a = False
+                                    has_t_markers_a = bool(
+                                        c_pf
+                                        & (
+                                            _PF_ALL_TAGS
+                                            | _PF_MAY_HAVE_TAG_MARKERS
+                                        )
+                                    )
+                                    for pc_a in c_played:
+                                        s_a = pc_a.definition.slug
+                                        pm_a = meta_by_slug[s_a]
+                                        if not has_t_markers_a:
+                                            mask_a = pm_a.tag_mask
+                                        else:
+                                            m_a = pc_a.markers
+                                            if (
+                                                m_a
+                                                and "_all_tags" in m_a
+                                                and m_a["_all_tags"]
+                                            ):
+                                                mask_a = _ALL_TAGS_BITMASK
+                                            elif (
+                                                m_a
+                                                and "_extra_tags" in m_a
+                                                and m_a["_extra_tags"]
+                                            ):
+                                                mask_a = (
+                                                    (pm_a.tag_mask | _MASK_RELAX)
+                                                    if m_a["_extra_tags"]
+                                                    == _RELAX_EXTRA_TAGS
+                                                    else _tags_to_mask(pc_a.tags)[0]
+                                                )
+                                            else:
+                                                mask_a = pm_a.tag_mask
+                                        if ade_active and (mask_a & _MASK_EXERCISE):
+                                            ade_active = False
+                                        if (
+                                            s_a == "after-dinner-entertainment"
+                                            and has_food_a
+                                        ):
+                                            ade_active = True
+                                        if mask_a & _MASK_FOOD:
+                                            has_food_a = True
+                                p_key_c = c_p_tid & cont_after_mask
+                                e_key = (c_player.energy << 1) | (
+                                    1 if ade_active else 0
                                 )
-                                p_key_c = (
-                                    c_p_tid if has_bs_e else (c_p_tid & cont_after_mask)
-                                )
-                                if (c_h_tid & cont_neutral3_mask) == 0:
-                                    c_key = (c_player.energy, c_h_tid, p_key_c)
+                                if has_bs_e:
+                                    p_tag_cnts = 0
+                                    p_cost_sum = 0
+                                    for pc_b in c_played:
+                                        pm_b = meta_by_slug[pc_b.definition.slug]
+                                        p_tag_cnts += pm_b.tag_packed_cnt
+                                        p_cost_sum += pm_b.cost
+                                    if (c_h_tid & cont_neutral3_mask) == 0:
+                                        c_key = (
+                                            e_key,
+                                            c_h_tid,
+                                            p_key_c,
+                                            p_tag_cnts,
+                                            len(c_played),
+                                            p_cost_sum,
+                                        )
+                                    else:
+                                        if c_h_res < 0:
+                                            c_h_res = 0
+                                            for hc in c_hand:
+                                                c_h_res += mset_res[
+                                                    hc.definition.slug
+                                                ]
+                                        c_key = (
+                                            -1 - e_key,
+                                            c_h_res,
+                                            p_key_c,
+                                            p_tag_cnts,
+                                            len(c_played),
+                                            p_cost_sum,
+                                        )
                                 else:
-                                    if c_h_res < 0:
-                                        c_h_res = 0
-                                        for hc in c_hand:
-                                            c_h_res += mset_res[hc.definition.slug]
-                                    c_key = (-1 - c_player.energy, c_h_res, p_key_c)
+                                    if (c_h_tid & cont_neutral3_mask) == 0:
+                                        c_key = (e_key, c_h_tid, p_key_c)
+                                    else:
+                                        if c_h_res < 0:
+                                            c_h_res = 0
+                                            for hc in c_hand:
+                                                c_h_res += mset_res[
+                                                    hc.definition.slug
+                                                ]
+                                        c_key = (-1 - e_key, c_h_res, p_key_c)
                                 cached_cont = cont_cache.get(c_key)
                         if cached_cont is not None:
                             cont_val = stop_val + cached_cont
                         else:
-                            cont_opp_cache = ftb_ctx[5] if c_opps_same else None
-                            cv = self._continuation_potential(
-                                child_st,
-                                player_index,
-                                _has_before_scaler_in_hand=bool(c_hflags & 4),
-                                _cur_day_fun=(
-                                    self._last_eval_day_fun
-                                    if self._last_eval_day_fun_sim is child_st
-                                    else None
-                                ),
-                                _opp_cache=cont_opp_cache,
-                            )
+                            cv: float | None = None
+                            if (
+                                c_key is not None
+                                and not has_bs_e
+                                and not ade_active
+                            ):
+                                if not c_hand or c_player.asleep:
+                                    cv = 0.0
+                                else:
+                                    after_summ_cache = _OSMIUM_CONT_AFTER_SUMMARY
+                                    summ = after_summ_cache.get(p_key_c)
+                                    if summ is None:
+                                        aa_m = 0
+                                        g_mask_s = 0
+                                        g_ab = 0.0
+                                        has_after_all_s = False
+                                        aa_arr_s: list[float] | None = None
+                                        for pc_s in c_played:
+                                            meta_s = meta_by_slug[
+                                                pc_s.definition.slug
+                                            ]
+                                            if not (
+                                                meta_s.played_board_flags
+                                                & _PF_HAS_CONT_AFTER
+                                            ):
+                                                continue
+                                            if meta_s.after_all_tags:
+                                                has_after_all_s = True
+                                            if meta_s.has_granted_after_tags:
+                                                g_tags_s = (
+                                                    pc_s.effective_behavior.granted_after_tags(
+                                                        c_player, pc_s
+                                                    )
+                                                )
+                                                if g_tags_s:
+                                                    g_mask_s |= _tags_to_mask(
+                                                        g_tags_s
+                                                    )[0]
+                                            if (
+                                                meta_s.is_multi_scaler
+                                                and not meta_s.is_before_scaler
+                                                and meta_s.signed_match_benefit
+                                                > 0.0
+                                            ):
+                                                if aa_arr_s is None:
+                                                    aa_arr_s = [
+                                                        0.0,
+                                                        0.0,
+                                                        0.0,
+                                                        0.0,
+                                                        0.0,
+                                                        0.0,
+                                                        0.0,
+                                                        0.0,
+                                                    ]
+                                                smb_s = (
+                                                    meta_s.signed_match_benefit
+                                                )
+                                                b_s = meta_s.target_single_bit
+                                                if b_s >= 0:
+                                                    aa_arr_s[b_s] += smb_s
+                                                    aa_m |= 1 << b_s
+                                                else:
+                                                    for t_s in meta_s.sorted_target_tags:
+                                                        bi_s = _TAG_BIT[t_s]
+                                                        aa_arr_s[bi_s] += smb_s
+                                                        aa_m |= 1 << bi_s
+                                            elif meta_s.is_global_after_scaler:
+                                                g_ab += (
+                                                    meta_s.signed_match_benefit
+                                                )
+                                        if (
+                                            not has_after_all_s
+                                            and aa_m
+                                            and (aa_m & (aa_m - 1)) == 0
+                                            and g_mask_s == 0
+                                            and aa_arr_s is not None
+                                        ):
+                                            aa_pay: tuple[float, ...] | float = (
+                                                aa_arr_s[aa_m.bit_length() - 1]
+                                            )
+                                        else:
+                                            aa_pay = (
+                                                tuple(aa_arr_s)
+                                                if aa_arr_s is not None
+                                                else 0.0
+                                            )
+                                        summ = (
+                                            aa_m,
+                                            aa_pay,
+                                            g_ab,
+                                            -1 if has_after_all_s else g_mask_s,
+                                        )
+                                        if (
+                                            len(after_summ_cache)
+                                            >= _OSMIUM_CONT_AFTER_SUMMARY_MAX
+                                        ):
+                                            after_summ_cache.clear()
+                                        after_summ_cache[p_key_c] = summ
+                                    aa_m, aa_pay, g_ab, g_mask_s = summ
+                                    ce_b = c_player.energy
+                                    if not aa_m and g_ab == 0.0:
+                                        cv = (
+                                            ce_b if ce_b < 7 else 7
+                                        ) * 0.72
+                                    elif (
+                                        g_mask_s == 0
+                                        and aa_m
+                                        and (aa_m & (aa_m - 1)) == 0
+                                    ):
+                                        single_aa_v = float(aa_pay)  # type: ignore[arg-type]
+                                        mp_c = 0.0
+                                        for hc_c in c_hand:
+                                            cm_c = meta_by_slug[
+                                                hc_c.definition.slug
+                                            ]
+                                            if cm_c.cost <= ce_b:
+                                                mp_c += g_ab
+                                                if cm_c.tag_mask & aa_m:
+                                                    mp_c += single_aa_v
+                                        cv = (
+                                            (ce_b if ce_b < 7 else 7) * 0.72
+                                            + mp_c * 0.95
+                                        )
+                            if cv is None:
+                                cont_opp_cache = (
+                                    ftb_ctx[5] if c_opps_same else None
+                                )
+                                cv = self._continuation_potential(
+                                    child_st,
+                                    player_index,
+                                    _has_before_scaler_in_hand=bool(
+                                        c_hflags & 4
+                                    ),
+                                    _cur_day_fun=(
+                                        self._last_eval_day_fun
+                                        if self._last_eval_day_fun_sim
+                                        is child_st
+                                        else None
+                                    ),
+                                    _opp_cache=cont_opp_cache,
+                                )
                             if c_key is not None:
+                                if len(cont_cache) >= _OSMIUM_CONT_CACHE_MAX:
+                                    cont_cache.clear()
                                 cont_cache[c_key] = cv
                             cont_val = stop_val + cv
                 else:
@@ -6892,6 +8423,7 @@ class OsmiumAI(HydrogenAI):
                     else:
                         child_pid = -1
                     child_mset = 0
+                c_scored = self._last_eval_scored_today if use_fast_term else None
                 node = (
                     fa_mask,
                     child_token,
@@ -6906,6 +8438,7 @@ class OsmiumAI(HydrogenAI):
                     c_h_tid,
                     c_p_tid,
                     c_h_res,
+                    c_scored,
                 )
                 existing_idx = next_idx_by_sig.get(sig)
                 if existing_idx is not None:
@@ -6920,6 +8453,15 @@ class OsmiumAI(HydrogenAI):
                 and abs(stop_val - prev_sb[0]) <= 1e-9
                 and step_turns == prev_sb[1]
             ):
+                if use_dom_skip and is_c_sig:
+                    prev_d = seen_canon_dom.get(sig)
+                    if prev_d is not None:
+                        seen_canon_dom[sig] = (
+                            prev_d[0],
+                            prev_d[1],
+                            prev_d[2],
+                            prev_d[3] | fa_mask,
+                        )
                 existing_idx = next_idx_by_sig.get(sig)
                 if existing_idx is not None:
                     pn = target_frontier[existing_idx]
@@ -6937,6 +8479,7 @@ class OsmiumAI(HydrogenAI):
                         pn[10],
                         pn[11],
                         pn[12],
+                        pn[13],
                     )
                     added_nf_idx = existing_idx
                     stored_token = pn[1]
@@ -6958,6 +8501,7 @@ class OsmiumAI(HydrogenAI):
                     int,
                     int,
                     int,
+                    int | None,
                 ]
             ],
         ) -> None:
@@ -7027,6 +8571,7 @@ class OsmiumAI(HydrogenAI):
                         fh,
                         fp,
                         fr,
+                        fn[13],
                     )
 
         root_hflags = _scan_hand_flags(base_player.hand) if is_canon_root else 7
@@ -7139,9 +8684,37 @@ class OsmiumAI(HydrogenAI):
             and base_sim._fun_at_start_of_day is not None  # type: ignore[attr-defined]
             and not (base_pf & _INPLACE_PF_EXCLUDE)
             and not (
-                root_played and root_played[-1].definition.slug == "beach-volleyball"
+                root_played
+                and (
+                    root_played[-1].definition.slug == "beach-volleyball"
+                    or (
+                        (base_pf & _PF_HAS_COPIED)
+                        and bool(root_played[-1].markers)
+                        and "_copied_definition" in root_played[-1].markers
+                        and _effective_card_title(root_played[-1])
+                        == "Beach Volleyball"
+                    )
+                )
             )
         )
+        root_grant_mask = 0
+        if root_inplace_ok and (base_pf & _PF_ALL_TAGS):
+            if base_sim._played_items_shared:  # type: ignore[attr-defined]
+                root_inplace_ok = False
+            else:
+                root_grant_mask, root_grant_ok = _compute_granted_tag_mask(
+                    base_player, meta_by_slug
+                )
+                if not root_grant_ok or root_grant_mask not in (
+                    0,
+                    _MASK_RELAX,
+                    _ALL_TAGS_BITMASK,
+                ):
+                    root_inplace_ok = False
+        root_played_shared = (
+            base_sim._played_items_shared if root_inplace_ok else True  # type: ignore[attr-defined]
+        )
+        root_inc: object = _INC_UNSET if (no_cond_char_root and root_inplace_ok) else None
         root_has_euchre = bool(base_pf & _PF_HAS_EUCHRE_AWARDS)
         root_has_photo = bool(base_pf & _PF_HAS_PHOTO_SHOOT)
         bg_opps_root = 0
@@ -7201,9 +8774,18 @@ class OsmiumAI(HydrogenAI):
                 root_inplace_ok
                 and cand_meta is not None
                 and not cand_card.is_tomorrow
-                and not (cand_meta.played_board_flags & _PF_ALL_TAGS)
-                and not (root_has_euchre and (cand_meta.tag_mask & _EUCHRE_TAG_MASK))
-                and not (root_has_photo and (cand_meta.tag_mask & _PHOTO_TAG_MASK))
+                and not (
+                    root_played_shared
+                    and (cand_meta.played_board_flags & _PF_ALL_TAGS)
+                )
+                and not (
+                    root_has_euchre
+                    and ((cand_meta.tag_mask | root_grant_mask) & _EUCHRE_TAG_MASK)
+                )
+                and not (
+                    root_has_photo
+                    and ((cand_meta.tag_mask | root_grant_mask) & _PHOTO_TAG_MASK)
+                )
             ):
                 orig_e_r = base_player.energy
                 if ip_kc is None:
@@ -7217,8 +8799,10 @@ class OsmiumAI(HydrogenAI):
                 if legal_fallback:
                     if not cand_meta.has_on_play:
                         inplace_gain_e = 0
-                    elif cand_meta.comm_kind == _COMM_GAIN_E and root_no_allows_e:
-                        inplace_gain_e = cand_meta.comm_e_gain
+                    elif cand_meta.comm_kind == _COMM_GAIN_E:
+                        inplace_gain_e = (
+                            cand_meta.comm_e_gain if root_no_allows_e else 0
+                        )
                     else:
                         op = inplace_op_get(cand_slug, 0)
                         if op:
@@ -7250,6 +8834,23 @@ class OsmiumAI(HydrogenAI):
 
             if inplace_gain_e >= 0:
                 assert cand_meta is not None and ip_kc is not None
+                if root_inc is _INC_UNSET:
+                    root_inc = _build_inc_score_info(
+                        base_sim, player_index, base_pf, meta_by_slug
+                    )
+                if root_grant_mask:
+                    ip_extra_pf |= _PF_MAY_HAVE_TAG_MARKERS
+                    if ip_markers is None:
+                        ip_markers = (
+                            {"_all_tags": True}
+                            if root_grant_mask == _ALL_TAGS_BITMASK
+                            else {"_extra_tags": _RELAX_EXTRA_TAGS}
+                        )
+                    else:
+                        if root_grant_mask == _ALL_TAGS_BITMASK:
+                            ip_markers["_all_tags"] = True
+                        else:
+                            ip_markers["_extra_tags"] = _RELAX_EXTRA_TAGS
                 orig_e = base_player.energy
                 orig_fun = base_player.fun
                 orig_asleep = base_player.asleep
@@ -7282,6 +8883,23 @@ class OsmiumAI(HydrogenAI):
                         gain_f = base_sim.card_fun(player_index, cand_card)
                         if gain_f:
                             base_player.fun = orig_fun + gain_f
+                    pre_sc_root = (
+                        _compute_inc_pre_scored(
+                            root_inc,  # type: ignore[arg-type]
+                            base_sim,
+                            base_player,
+                            base_pf,
+                            cand_card,
+                            cand_meta,
+                            root_played,
+                            root_p_len,
+                            meta_by_slug,
+                            delta_e=inplace_gain_e - ip_kc,
+                            new_h_len=len(root_hand),
+                        )
+                        if root_inc is not None
+                        else None
+                    )
                     try:
                         stop_val = (
                             self._evaluate_terminal_day(
@@ -7295,6 +8913,8 @@ class OsmiumAI(HydrogenAI):
                                 _h_res_mset=c_h_res,
                                 _ctx_ok=True,
                                 _sc_ok=True,
+                                _pre_scored=pre_sc_root,
+                                _world_id=0,
                             )
                             if use_fast_term
                             else self._evaluate_terminal_day(
@@ -7381,16 +9001,10 @@ class OsmiumAI(HydrogenAI):
             except Exception:
                 continue
             for child in children:
-                c_ps_w = child.players
-                same_world_r = (
-                    child.suitcase is base_sim.suitcase
-                    and child.trunk is base_sim.trunk
-                    and child.discard is base_sim.discard
-                    and (player_index == 0 or c_ps_w[0] is b_ps[0])
-                    and (player_index == 1 or c_ps_w[1] is b_ps[1])
-                    and (player_index == 2 or c_ps_w[2] is b_ps[2])
-                    and (player_index == 3 or c_ps_w[3] is b_ps[3])
+                child_wid = _intern_world(
+                    child, child.players, base_sim, b_ps, 0
                 )
+                cw_flags = wid_flags[child_wid]
                 try:
                     stop_val = (
                         self._evaluate_terminal_day(
@@ -7399,8 +9013,9 @@ class OsmiumAI(HydrogenAI):
                             turns_from_root=first_step_turns,
                             root_skipped_turns=root_skipped,
                             _ftb_ctx=ftb_ctx,
-                            _ctx_ok=same_world_r,
-                            _sc_ok=same_world_r,
+                            _ctx_ok=bool(cw_flags & 1),
+                            _sc_ok=bool(cw_flags & 2),
+                            _world_id=child_wid,
                         )
                         if use_fast_term
                         else self._evaluate_terminal_day(
@@ -7413,11 +9028,6 @@ class OsmiumAI(HydrogenAI):
                     )
                 except Exception:
                     continue
-                if same_world_r:
-                    child_wid = 0
-                else:
-                    child_wid = next_world_id
-                    next_world_id += 1
                 _process_evaluated_child(
                     child,
                     child,
@@ -7455,15 +9065,27 @@ class OsmiumAI(HydrogenAI):
                 break
             need_next = depth + 1 < max_plays
             if is_live_play:
-                active_beam = beam_width if depth < 7 else max(12, beam_width - 10)
+                if depth < 5:
+                    active_beam = beam_width
+                elif depth < 8:
+                    active_beam = max(20, (beam_width * 2) // 3)
+                else:
+                    active_beam = max(12, beam_width // 2)
                 branch_limit = (
-                    (self.DAY6_BRANCH_LIMIT if is_day6 else 12) if depth < 6 else 8
+                    (self.DAY6_BRANCH_LIMIT if is_day6 else 12)
+                    if depth < 5
+                    else 8
                 )
             else:
-                active_beam = beam_width if depth < 5 else max(6, beam_width - 3)
+                if depth < 4:
+                    active_beam = beam_width
+                elif depth < 7:
+                    active_beam = max(6, (beam_width * 3) // 4)
+                else:
+                    active_beam = max(6, beam_width // 2)
                 branch_limit = (
                     self.BRANCH_LIMIT
-                    if depth < 5
+                    if depth < 4
                     else max(6, self.BRANCH_LIMIT - 2)
                 )
             expand_branches = is_live_play and depth <= max_branch_depth
@@ -7482,6 +9104,7 @@ class OsmiumAI(HydrogenAI):
                     int,
                     int,
                     int,
+                    int | None,
                 ]
             ] = []
             next_idx_by_sig.clear()
@@ -7500,6 +9123,7 @@ class OsmiumAI(HydrogenAI):
                 s_h_tid,
                 s_p_tid,
                 s_h_res,
+                s_scored,
             ) in frontier:
                 state: Game = state_obj  # type: ignore[assignment]
                 s_player = state.players[player_index]
@@ -7607,9 +9231,37 @@ class OsmiumAI(HydrogenAI):
                     and state._fun_at_start_of_day is not None  # type: ignore[attr-defined]
                     and not (s_pf & _INPLACE_PF_EXCLUDE)
                     and not (
-                        s_played and s_played[-1].definition.slug == "beach-volleyball"
+                        s_played
+                        and (
+                            s_played[-1].definition.slug == "beach-volleyball"
+                            or (
+                                (s_pf & _PF_HAS_COPIED)
+                                and bool(s_played[-1].markers)
+                                and "_copied_definition" in s_played[-1].markers
+                                and _effective_card_title(s_played[-1])
+                                == "Beach Volleyball"
+                            )
+                        )
                     )
                 )
+                s_grant_mask = 0
+                if s_inplace_ok and (s_pf & _PF_ALL_TAGS):
+                    if state._played_items_shared:  # type: ignore[attr-defined]
+                        s_inplace_ok = False
+                    else:
+                        s_grant_mask, s_grant_ok = _compute_granted_tag_mask(
+                            s_player, meta_by_slug
+                        )
+                        if not s_grant_ok or s_grant_mask not in (
+                            0,
+                            _MASK_RELAX,
+                            _ALL_TAGS_BITMASK,
+                        ):
+                            s_inplace_ok = False
+                s_played_shared = (
+                    state._played_items_shared if s_inplace_ok else True  # type: ignore[attr-defined]
+                )
+                s_inc: object = _INC_UNSET if (no_cond_char_root and s_inplace_ok) else None
                 s_has_euchre = bool(s_pf & _PF_HAS_EUCHRE_AWARDS)
                 s_has_photo = bool(s_pf & _PF_HAS_PHOTO_SHOOT)
                 s_ps = state.players
@@ -7670,6 +9322,7 @@ class OsmiumAI(HydrogenAI):
                                         pn[10],
                                         pn[11],
                                         pn[12],
+                                        pn[13],
                                     )
                                 continue
 
@@ -7692,18 +9345,25 @@ class OsmiumAI(HydrogenAI):
                         s_inplace_ok
                         and cand_meta is not None
                         and not cand_card.is_tomorrow
-                        and not (cand_meta.played_board_flags & _PF_ALL_TAGS)
                         and not (
-                            s_has_euchre and (cand_meta.tag_mask & _EUCHRE_TAG_MASK)
+                            s_played_shared
+                            and (cand_meta.played_board_flags & _PF_ALL_TAGS)
                         )
                         and not (
-                            s_has_photo and (cand_meta.tag_mask & _PHOTO_TAG_MASK)
+                            s_has_euchre
+                            and ((cand_meta.tag_mask | s_grant_mask) & _EUCHRE_TAG_MASK)
+                        )
+                        and not (
+                            s_has_photo
+                            and ((cand_meta.tag_mask | s_grant_mask) & _PHOTO_TAG_MASK)
                         )
                     ):
                         if not cand_meta.has_on_play:
                             inplace_gain_e = 0
-                        elif cand_meta.comm_kind == _COMM_GAIN_E and s_no_allows_e:
-                            inplace_gain_e = cand_meta.comm_e_gain
+                        elif cand_meta.comm_kind == _COMM_GAIN_E:
+                            inplace_gain_e = (
+                                cand_meta.comm_e_gain if s_no_allows_e else 0
+                            )
                         else:
                             op = inplace_op_get(cand_slug, 0)
                             if op:
@@ -7735,6 +9395,27 @@ class OsmiumAI(HydrogenAI):
 
                     if inplace_gain_e >= 0:
                         assert cand_meta is not None
+                        if s_inc is _INC_UNSET:
+                            s_inc = _build_inc_score_info(
+                                state,
+                                player_index,
+                                s_pf,
+                                meta_by_slug,
+                                base_scored_hint=s_scored,
+                            )
+                        if s_grant_mask:
+                            ip_extra_pf |= _PF_MAY_HAVE_TAG_MARKERS
+                            if ip_markers is None:
+                                ip_markers = (
+                                    {"_all_tags": True}
+                                    if s_grant_mask == _ALL_TAGS_BITMASK
+                                    else {"_extra_tags": _RELAX_EXTRA_TAGS}
+                                )
+                            else:
+                                if s_grant_mask == _ALL_TAGS_BITMASK:
+                                    ip_markers["_all_tags"] = True
+                                else:
+                                    ip_markers["_extra_tags"] = _RELAX_EXTRA_TAGS
                         orig_e = s_player.energy
                         orig_fun = s_player.fun
                         orig_asleep = s_player.asleep
@@ -7767,83 +9448,190 @@ class OsmiumAI(HydrogenAI):
                                 gain_f = state.card_fun(player_index, cand_card)
                                 if gain_f:
                                     s_player.fun = orig_fun + gain_f
-                            try:
-                                stop_val = (
-                                    self._evaluate_terminal_day(
-                                        state,
-                                        player_index,
-                                        turns_from_root=step_turns,
-                                        root_skipped_turns=root_skipped,
-                                        _ftb_ctx=ftb_ctx,
-                                        _h_mset=c_h_tid,
-                                        _p_mset=c_p_tid,
-                                        _h_res_mset=c_h_res,
-                                        _ctx_ok=(s_world_id == 0),
-                                        _sc_ok=(s_world_id == 0),
-                                    )
-                                    if use_fast_term
-                                    else self._evaluate_terminal_day(
-                                        state,
-                                        player_index,
-                                        turns_from_root=step_turns,
-                                        root_skipped_turns=root_skipped,
-                                        _ftb_ctx=ftb_ctx,
-                                    )
+                            pre_sig: tuple | None = None
+                            pre_scored: tuple[int, Sequence[CardInstance]] | None = None
+                            dom_skipped = False
+                            if (
+                                use_dom_skip
+                                and not ip_set_asleep
+                                and not s_has_kts
+                                and c_h_tid >= 0
+                                and c_p_tid >= 0
+                                and not (s_hflags & 3)
+                                and not cand_meta.is_adj_next_tail
+                                and not state._has_nonplain_hand  # type: ignore[attr-defined]
+                                and not (c_pf_new & _CANON_SIG_EXCLUDE_PF)
+                                and not (c_pf_new & _BLOCKED_MASK_TRIGGERS)
+                            ):
+                                f_slug_p = (
+                                    s_played[0].definition.slug
+                                    if (c_pf_new & _PF_HAS_FIRST_CARD_TOM)
+                                    else ""
                                 )
-                            except Exception:
-                                stop_val = None
-                            if stop_val is not None:
-                                if gain_f or ip_set_asleep or ip_markers is not None:
-                                    deferred = (
-                                        state,
-                                        hand_idx,
-                                        known_cost,
-                                        inplace_gain_e,
-                                        c_pf_new,
-                                        gain_f,
-                                        ip_set_asleep,
-                                        ip_markers,
-                                    )
-                                else:
-                                    deferred = (
-                                        state,
-                                        hand_idx,
-                                        known_cost,
-                                        inplace_gain_e,
-                                        c_pf_new,
-                                    )
-                                added_nf_idx, stored_token = _process_evaluated_child(
-                                    state,
-                                    deferred,
+                                pre_sig = (
+                                    "C",
                                     s_world_id,
-                                    stop_val,
-                                    next_frontier,
-                                    fa_mask,
-                                    step_turns,
-                                    cand_slug,
-                                    cand_meta,
-                                    cand_pure,
-                                    need_next,
-                                    s_hflags,
-                                    s_h_len,
-                                    s_suit_len,
-                                    may_gain,
-                                    state,
-                                    child_extra,
-                                    pure_prefix_id,
-                                    next_mset,
-                                    s_blocked_mask,
-                                    c_h_tid,
+                                    s_player.energy,
+                                    s_player.fun,
                                     c_p_tid,
-                                    c_h_res,
+                                    c_h_tid,
+                                    f_slug_p,
+                                    c_pf_new & _PF_GAVE_ENERGY,
                                 )
-                                if pre_key is not None and pre_key not in seen_pre_pure:
-                                    seen_pre_pure[pre_key] = (
-                                        stop_val,
-                                        stored_token,
-                                        step_turns,
-                                        added_nf_idx,
+                                prev_dom = seen_canon_dom.get(pre_sig)
+                                if prev_dom is not None:
+                                    d_val, d_turns, d_scored, d_fa = prev_dom
+                                    if d_turns <= step_turns:
+                                        same_fa = (fa_mask & ~d_fa) == 0
+                                        if not (
+                                            c_pf_new
+                                            & (
+                                                _PF_HAS_FUN_MOD
+                                                | _PF_HAS_NEXT_TAG_MOD
+                                                | _PF_HAS_FUN_VAL
+                                            )
+                                        ):
+                                            if not (c_pf_new & _PF_HAS_END_DAY) and (
+                                                same_fa
+                                                or (
+                                                    not need_table
+                                                    and d_val < best_value - 1e-8
+                                                )
+                                            ):
+                                                dom_skipped = True
+                                        elif d_scored is not None:
+                                            if s_inc is not None:
+                                                pre_scored = _compute_inc_pre_scored(
+                                                    s_inc,  # type: ignore[arg-type]
+                                                    state,
+                                                    s_player,
+                                                    s_pf,
+                                                    cand_card,
+                                                    cand_meta,
+                                                    s_played,
+                                                    s_p_len,
+                                                    meta_by_slug,
+                                                    delta_e=inplace_gain_e - known_cost,
+                                                    new_h_len=len(s_hand),
+                                                )
+                                            if pre_scored is None:
+                                                pre_scored = state.score_played_today_fast(  # type: ignore[attr-defined]
+                                                    player_index
+                                                )
+                                            cur_sc = pre_scored[0]
+                                            if cur_sc == d_scored and not (
+                                                c_pf_new & _PF_HAS_END_DAY
+                                            ):
+                                                if same_fa or (
+                                                    not need_table
+                                                    and d_val < best_value - 1e-8
+                                                ):
+                                                    dom_skipped = True
+                                            elif cur_sc < d_scored and not (
+                                                c_pf_new
+                                                & (
+                                                    _PF_HAS_END_DAY
+                                                    | _PF_HAS_AWAKE_OPP_TERM
+                                                )
+                                            ):
+                                                if not need_table or same_fa:
+                                                    dom_skipped = True
+                            if not dom_skipped:
+                                if pre_scored is None and s_inc is not None:
+                                    pre_scored = _compute_inc_pre_scored(
+                                        s_inc,  # type: ignore[arg-type]
+                                        state,
+                                        s_player,
+                                        s_pf,
+                                        cand_card,
+                                        cand_meta,
+                                        s_played,
+                                        s_p_len,
+                                        meta_by_slug,
+                                        delta_e=inplace_gain_e - known_cost,
+                                        new_h_len=len(s_hand),
                                     )
+                                try:
+                                    sw_flags = wid_flags[s_world_id]
+                                    stop_val = (
+                                        self._evaluate_terminal_day(
+                                            state,
+                                            player_index,
+                                            turns_from_root=step_turns,
+                                            root_skipped_turns=root_skipped,
+                                            _ftb_ctx=ftb_ctx,
+                                            _h_mset=c_h_tid,
+                                            _p_mset=c_p_tid,
+                                            _h_res_mset=c_h_res,
+                                            _ctx_ok=bool(sw_flags & 1),
+                                            _sc_ok=bool(sw_flags & 2),
+                                            _pre_scored=pre_scored,
+                                            _world_id=s_world_id,
+                                        )
+                                        if use_fast_term
+                                        else self._evaluate_terminal_day(
+                                            state,
+                                            player_index,
+                                            turns_from_root=step_turns,
+                                            root_skipped_turns=root_skipped,
+                                            _ftb_ctx=ftb_ctx,
+                                        )
+                                    )
+                                except Exception:
+                                    stop_val = None
+                                if stop_val is not None:
+                                    if gain_f or ip_set_asleep or ip_markers is not None:
+                                        deferred = (
+                                            state,
+                                            hand_idx,
+                                            known_cost,
+                                            inplace_gain_e,
+                                            c_pf_new,
+                                            gain_f,
+                                            ip_set_asleep,
+                                            ip_markers,
+                                        )
+                                    else:
+                                        deferred = (
+                                            state,
+                                            hand_idx,
+                                            known_cost,
+                                            inplace_gain_e,
+                                            c_pf_new,
+                                        )
+                                    added_nf_idx, stored_token = _process_evaluated_child(
+                                        state,
+                                        deferred,
+                                        s_world_id,
+                                        stop_val,
+                                        next_frontier,
+                                        fa_mask,
+                                        step_turns,
+                                        cand_slug,
+                                        cand_meta,
+                                        cand_pure,
+                                        need_next,
+                                        s_hflags,
+                                        s_h_len,
+                                        s_suit_len,
+                                        may_gain,
+                                        state,
+                                        child_extra,
+                                        pure_prefix_id,
+                                        next_mset,
+                                        s_blocked_mask,
+                                        c_h_tid,
+                                        c_p_tid,
+                                        c_h_res,
+                                        _pre_sig=pre_sig,
+                                    )
+                                    if pre_key is not None and pre_key not in seen_pre_pure:
+                                        seen_pre_pure[pre_key] = (
+                                            stop_val,
+                                            stored_token,
+                                            step_turns,
+                                            added_nf_idx,
+                                        )
                         finally:
                             s_hand.insert(hand_idx, cand_card)
                             s_player.played_today.pop()
@@ -7873,17 +9661,10 @@ class OsmiumAI(HydrogenAI):
                     except Exception:
                         continue
                     for child in children:
-                        c_ps_w = child.players
-                        same_world_c = (
-                            child.suitcase is state.suitcase
-                            and child.trunk is state.trunk
-                            and child.discard is state.discard
-                            and (player_index == 0 or c_ps_w[0] is s_ps[0])
-                            and (player_index == 1 or c_ps_w[1] is s_ps[1])
-                            and (player_index == 2 or c_ps_w[2] is s_ps[2])
-                            and (player_index == 3 or c_ps_w[3] is s_ps[3])
+                        child_wid = _intern_world(
+                            child, child.players, state, s_ps, s_world_id
                         )
-                        same_root_w = same_world_c and s_world_id == 0
+                        cw_flags = wid_flags[child_wid]
                         try:
                             stop_val = (
                                 self._evaluate_terminal_day(
@@ -7892,8 +9673,9 @@ class OsmiumAI(HydrogenAI):
                                     turns_from_root=step_turns,
                                     root_skipped_turns=root_skipped,
                                     _ftb_ctx=ftb_ctx,
-                                    _ctx_ok=same_root_w,
-                                    _sc_ok=same_root_w,
+                                    _ctx_ok=bool(cw_flags & 1),
+                                    _sc_ok=bool(cw_flags & 2),
+                                    _world_id=child_wid,
                                 )
                                 if use_fast_term
                                 else self._evaluate_terminal_day(
@@ -7906,11 +9688,6 @@ class OsmiumAI(HydrogenAI):
                             )
                         except Exception:
                             continue
-                        if same_world_c:
-                            child_wid = s_world_id
-                        else:
-                            child_wid = next_world_id
-                            next_world_id += 1
                         added_nf_idx, stored_child = _process_evaluated_child(
                             child,
                             child,
@@ -7947,6 +9724,14 @@ class OsmiumAI(HydrogenAI):
             if need_next:
                 next_frontier.sort(key=lambda item: item[2], reverse=True)
                 frontier = next_frontier[:active_beam]
+                if len(frontier) > 4 and (depth >= 2 or not is_live_play):
+                    gap_lim = 10.0 if is_live_play else 8.0
+                    cutoff = frontier[0][2] - gap_lim
+                    if frontier[-1][2] < cutoff:
+                        keep_n = len(frontier)
+                        while keep_n > 4 and frontier[keep_n - 1][2] < cutoff:
+                            keep_n -= 1
+                        frontier = frontier[:keep_n]
                 _materialize_frontier(frontier)
 
         if need_table and best_by_action:
@@ -9151,6 +10936,12 @@ class OsmiumAI(HydrogenAI):
 
         return super().choose_optional_action(game, player_index, action)
 
+
+OsmiumAI._inline_res_expected = (
+    OsmiumAI,
+    _OSMIUM_RESERVE_EVAL_CACHE,
+    _OSMIUM_LARGE_RESERVE_CACHE,
+)
 
 Osmium = OsmiumAI
 OsmiumBrain = OsmiumAI
