@@ -90,7 +90,6 @@ from thenos.ais.hydrogen import (
     _PF_HAS_CONT_AFTER,
     _PF_HAS_CUSTOM_TOM_FUN_MOD,
     _PF_HAS_END_DAY,
-    _PF_HAS_EUCHRE_AWARDS,
     _PF_HAS_FIRST_CARD_TOM,
     _PF_HAS_FUN_MOD,
     _PF_HAS_FUN_VAL,
@@ -100,7 +99,6 @@ from thenos.ais.hydrogen import (
     _PF_HAS_NEW_AWAKE_OPP,
     _PF_HAS_NEXT_TAG_MOD,
     _PF_HAS_NONADD_FUN_MOD,
-    _PF_HAS_PHOTO_SHOOT,
     _PF_HAS_PICK,
     _PF_HAS_PLAYED_COST_MOD,
     _PF_HAS_PLAYED_IS_TOM,
@@ -198,11 +196,7 @@ _CANON_SIG_EXCLUDE_PF: int = (
     | _PF_HAS_BUBLY
     # Solo and Bubly are order-dependent under C signature; Epic Prank sets _PF_HAS_SIG_MARKER.
 )
-_BLOCKED_MASK_TRIGGERS: int = (
-    _PF_HAS_EUCHRE_AWARDS | _PF_HAS_TOM_PLAY | _PF_HAS_NEXT_TAG_MOD
-)
-_EUCHRE_TAG_MASK: int = _MASK_FOOD | _MASK_BOARD_GAME
-_PHOTO_TAG_MASK: int = _MASK_SOCIAL | _MASK_RELAX
+_BLOCKED_MASK_TRIGGERS: int = _PF_HAS_TOM_PLAY | _PF_HAS_NEXT_TAG_MOD
 _INPLACE_PF_EXCLUDE: int = (
     _PF_HAS_GENERIC_TOM_PLAY
     | _PF_HAS_GENERIC_CARD_PLAY
@@ -237,6 +231,7 @@ _INC_SCORE_EXCL_PF: int = (
 _INC_DYNAMIC_FV_SLUGS: frozenset[str] = frozenset(
     {
         "carcassonne",
+        "colouring",
         "couch-tube",
         "7-wonders",
         "newfangled-tres-fute",
@@ -1014,12 +1009,8 @@ def _compute_blocked_tag_mask(
     if pf & (_PF_ALL_TAGS | _PF_MAY_HAVE_TAG_MARKERS | _PF_HAS_COPIED):
         return 0xFF
     blocked = 0
-    if pf & _PF_HAS_EUCHRE_AWARDS:
-        blocked |= _MASK_FOOD | _MASK_BOARD_GAME
     if pf & _PF_HAS_GENERIC_TOM_PLAY:
         return 0xFF
-    if pf & _PF_HAS_PHOTO_SHOOT:
-        blocked |= _MASK_SOCIAL | _MASK_RELAX
     if pf & _PF_HAS_NEXT_TAG_MOD:
         played = player.played_today
         suffix_union = 0
@@ -1552,7 +1543,6 @@ _RELAX_PAYOFF_TITLES: frozenset[str] = frozenset(
         "Classic Book",
         "Water Trampoline",
         "Fancy Floatie",
-        "Photo Shoot",
     }
 )
 
@@ -1752,9 +1742,7 @@ def _ensure_osmium_caches() -> None:
         if title in _RELAX_PAYOFF_TITLES:
             pb |= 1 << 60
         bf_flags = 0
-        if title == "Colouring":
-            bf_flags |= 1
-        elif title == "Paddleboat":
+        if title == "Paddleboat":
             bf_flags |= 2
         elif title == "Leftovers":
             bf_flags |= 4
@@ -1843,7 +1831,6 @@ def _osmium_reserve_score_plain_specs(
     tom_photo = 0.0
     tom_dates = 0.0
     tom_epic_prank = 0.0
-    tom_has_relax_bonus = False
     has_tom_bonuses = False
     tom_tag_arr: list[float] | None = None
 
@@ -1902,7 +1889,6 @@ def _osmium_reserve_score_plain_specs(
             val += w[12] * tom_pos_smb
         if tom_neg_smb:
             val += w[13] * tom_neg_smb
-        tom_has_relax_bonus = tom_tag_arr is not None and tom_tag_arr[5] > 0.0
 
     eff_h_len = len(sorted_specs)
     acc_a = 0
@@ -2067,19 +2053,8 @@ def _osmium_reserve_score_plain_specs(
         if tom_dates > 0.0 and (cheap_cnt > 0 or net_e_pos > 0.0):
             c_plus_e = float(cheap_cnt) + net_e_pos
             val += w[69] * float(tom_dates * (c_plus_e if c_plus_e < 5.0 else 5.0))
-        if (b_flags & 1) and (
-            ((combo_hi >> 35) & 0x1F) > 0
-            or tom_photo > 0.0
-            or tom_has_relax_bonus
-        ):
-            relax_syn = (
-                float((combo_hi >> 35) & 0x1F)
-                + tom_photo
-                + (1.0 if (tom_has_relax_bonus and tom_photo == 0.0) else 0.0)
-            )
-            val += 1.9 * (relax_syn if relax_syn < 2.0 else 2.0)
-        if (b_flags & 2) and (acquirer_cnt + tom_photo) > 0:
-            acq_p = float(acquirer_cnt) + tom_photo
+        if (b_flags & 2) and acquirer_cnt > 0:
+            acq_p = float(acquirer_cnt)
             val += w[71] * float(acq_p if acq_p < 3.0 else 3.0)
         if (b_flags & 4) and copy_food_cnt > 0:
             val += w[72] * float(copy_food_cnt if copy_food_cnt < 2 else 2)
@@ -2640,9 +2615,6 @@ def _osmium_reserve_score(
             tom_tag_bonuses[chosen_t] = tom_tag_bonuses.get(chosen_t, 0.0) + 1.2
 
     all_cards_zeroed = bool(tom_all_tags and zero_tag)
-    tom_has_relax_bonus = (
-        tom_tag_bonuses.get("Relax", 0.0) > 0.0 and not all_cards_zeroed
-    )
     if tom_e:
         val += w[5] * float(tom_e)
         if tom_e > 2:
@@ -2677,7 +2649,6 @@ def _osmium_reserve_score(
     scaler_power = 0.0
     scaler_cnt = 0
 
-    has_colouring = False
     has_ade = False
     has_paddleboat = False
     acquirer_cnt = 0
@@ -2698,7 +2669,6 @@ def _osmium_reserve_score(
     empty_hand_cnt = 0
     wrestle_pwtk_cnt = 0
     epic_duels_cnt = 0
-    relax_payoff_cnt = 0
     max_first_cost = 7 + (tom_e if tom_e > 0 else 0)
     best_first_fun = 0.0
     max_ade_ex_fun = 0
@@ -2789,9 +2759,7 @@ def _osmium_reserve_score(
                 if tb != 0.0:
                     tag_tom_match[ti] += tb
 
-        if title == "Colouring":
-            has_colouring = True
-        elif title == "After Dinner Entertainment":
+        if title == "After Dinner Entertainment":
             has_ade = True
         elif title == "Paddleboat":
             has_paddleboat = True
@@ -2811,8 +2779,6 @@ def _osmium_reserve_score(
             has_civ = True
         elif title == "Epic Duels":
             epic_duels_cnt += 1
-        if title in _RELAX_PAYOFF_TITLES:
-            relax_payoff_cnt += 1
 
         if meta.is_acquirer:
             acquirer_cnt += 1
@@ -2916,17 +2882,8 @@ def _osmium_reserve_score(
         val += w[68] * float(tom_e * min(heavy_cnt, 2))
     if tom_dates > 0 and (cheap_cnt > 0 or net_e_pos > 0.0):
         val += w[69] * float(tom_dates * min(float(cheap_cnt) + net_e_pos, 5.0))
-    if has_colouring and (
-        relax_payoff_cnt > 0 or tom_photo > 0.0 or tom_has_relax_bonus
-    ):
-        relax_syn = (
-            float(relax_payoff_cnt)
-            + tom_photo
-            + (1.0 if (tom_has_relax_bonus and tom_photo == 0.0) else 0.0)
-        )
-        val += 1.9 * (relax_syn if relax_syn < 2.0 else 2.0)
-    if has_paddleboat and (acquirer_cnt + tom_photo) > 0:
-        val += w[71] * float(min(float(acquirer_cnt) + tom_photo, 3.0))
+    if has_paddleboat and acquirer_cnt > 0:
+        val += w[71] * float(min(acquirer_cnt, 3))
     if has_leftovers and copy_food_cnt > 0:
         val += w[72] * float(min(copy_food_cnt, 2))
     if has_cutlery and trunk_setter_cnt > 0:
@@ -2993,7 +2950,6 @@ def _trunk_top_keep_prob(
     """Estimate P(top of Trunk remains undisturbed until our next play)."""
     if has_epic_duels:
         return 1.0
-    is_hsim = type(game) is _OSMIUM_SIM_GAME_CLS_CACHED
     p_keep = 1.0
     for idx, opp in enumerate(game.players):
         if (
@@ -3008,23 +2964,7 @@ def _trunk_top_keep_prob(
         if eff_h <= 0 or eff_e < 0:
             q = 0.02
         else:
-            if is_hsim:
-                has_trig = bool(
-                    game._p_flags[idx]  # type: ignore[attr-defined]
-                    & (_PF_HAS_PHOTO_SHOOT | _PF_HAS_EUCHRE_AWARDS)
-                )
-            else:
-                has_trig = any(
-                    _effective_card_title(c) == "Photo Shoot"
-                    for c in opp.tomorrow_cards
-                ) or any(
-                    _effective_card_title(c) == "Euchre Awards Ceremony"
-                    for c in opp.played_today
-                )
-            if has_trig:
-                q = 0.75 if eff_e >= 2 else (0.45 if eff_e == 1 else 0.15)
-            else:
-                q = 0.13 if eff_e >= 2 else (0.10 if eff_e == 1 else 0.06)
+            q = 0.13 if eff_e >= 2 else (0.10 if eff_e == 1 else 0.06)
         p_keep *= 1.0 - q
     return p_keep
 
@@ -3078,6 +3018,69 @@ def _fast_reachable_energy(
             if hc_cost <= base_e + extra:
                 extra += 2
     return base_e + (extra if extra < 6 else 6)
+
+
+def _player_projected_today_fun(game: Game, player_index: int) -> int:
+    """Return scored today Fun, or projected net Fun today before `end_day` runs."""
+    p = game.players[player_index]
+    if game._fun_scored_today is not None:
+        return game.fun_scored_today(p)
+    day_fun = game.fun_scored_today(p) + sum(
+        game.card_fun(player_index, pc) for pc in p.played_today
+    )
+    for tc in p.tomorrow_cards:
+        day_fun = tc.effective_behavior.modify_tomorrow_day_fun(
+            game, p, tc, day_fun
+        )
+    return day_fun
+
+
+def _build_asleep_next_tomorrow(
+    game: Game,
+    player_index: int,
+    live_player: PlayerState,
+    sim_player: PlayerState,
+) -> list[CardInstance]:
+    """Project `tomorrow_cards` surviving today when choosing asleep in Suitcase."""
+    today_fun = _player_projected_today_fun(game, player_index)
+    max_opp_today_fun: int | None = None
+    next_tom: list[CardInstance] = []
+    for c in live_player.played_today:
+        eff_t = _effective_card_title(c)
+        if eff_t == "Chuck a Frisbee" or (
+            eff_t == "Nos Shirt" and today_fun > 7
+        ):
+            sim_player.hand.append(CardInstance(c.instance_id, c.definition))
+            continue
+        if not c.effective_behavior.has_tomorrow_action:
+            continue
+        if eff_t == "Date's First Nos" and today_fun < 2:
+            continue
+        if eff_t == "Rouladen":
+            if max_opp_today_fun is None:
+                max_opp_today_fun = max(
+                    (
+                        _player_projected_today_fun(game, o_i)
+                        for o_i in range(len(game.players))
+                        if o_i != player_index
+                    ),
+                    default=today_fun,
+                )
+            if today_fun < max_opp_today_fun:
+                continue
+        elif eff_t == "Epic Prank":
+            t_idx = (
+                c.markers.get("target_player_index")
+                if c.markers
+                else None
+            )
+            if (
+                isinstance(t_idx, int)
+                and today_fun < _player_projected_today_fun(game, t_idx)
+            ):
+                continue
+        next_tom.append(_clone_card(c))
+    return next_tom
 
 
 def _osmium_free_play_value(
@@ -3206,7 +3209,6 @@ def _blind_cutlery_expected_value(
     has_active_wt = False
     has_food_played = False
     has_couch_tube = False
-    has_euchre_awards = False
     scaler_bonus = 0.0
     for idx_p in range(len(played)):
         pc = played[idx_p]
@@ -3230,8 +3232,6 @@ def _blind_cutlery_expected_value(
             has_active_wt = True
         elif pt == "Couch Tube":
             has_couch_tube = True
-        elif pt == "Euchre Awards Ceremony":
-            has_euchre_awards = True
         elif pt in {
             "High-End Red",
             "Sweet Lawn Chair",
@@ -3251,7 +3251,6 @@ def _blind_cutlery_expected_value(
         }:
             scaler_bonus += 0.20
 
-    has_photo_shoot = False
     for tc in player.tomorrow_cards:
         tt = _effective_card_title(tc)
         if tt == "Date's First Nos":
@@ -3260,8 +3259,6 @@ def _blind_cutlery_expected_value(
             scaler_bonus += 0.35
         elif tt == "Fancy Floatie":
             scaler_bonus += 0.20
-        elif tt == "Photo Shoot":
-            has_photo_shoot = True
 
     if has_couch_tube and n_before == 1:
         val -= 4.0
@@ -3273,8 +3270,6 @@ def _blind_cutlery_expected_value(
         val += 0.75
     if has_active_wt:
         val += 0.40
-    if has_photo_shoot or has_euchre_awards:
-        val += 0.35
     val += scaler_bonus
     if (
         player.character is not None
@@ -4701,15 +4696,6 @@ class OsmiumAI(HydrogenAI):
             unbounded_pop = False
             for idx, p in enumerate(game.players):
                 prev_set = self._known_trunk_played_ids[idx]
-                n_trigs = sum(
-                    1
-                    for tc in p.tomorrow_cards
-                    if _effective_card_title(tc) == "Photo Shoot"
-                ) + sum(
-                    1
-                    for pc in p.played_today
-                    if _effective_card_title(pc) == "Euchre Awards Ceremony"
-                )
                 new_cnt = 0
                 for pc in p.played_today:
                     if pc.instance_id in prev_set:
@@ -4735,7 +4721,6 @@ class OsmiumAI(HydrogenAI):
                         unbounded_pop = True
                     else:
                         max_pops += _LIVE_TRUNK_FIXED_MAX_POPS.get(eff_t, 0)
-                max_pops += new_cnt * n_trigs
             if any_opp_bohnanza:
                 all_prev_played = set().union(*self._known_trunk_played_ids)
                 for dc in cur_discard[d_len:]:
@@ -5172,6 +5157,22 @@ class OsmiumAI(HydrogenAI):
                     has_loop2 = True
                 if opponents_awake and eff_title in _TERMINAL_AWAKE_OPP_TITLES:
                     has_loop3 = True
+            if not needs_full_end_day:
+                for tc in player.tomorrow_cards:
+                    tm = tc.markers
+                    tc_beh = (
+                        tc.definition.behavior
+                        if (not tm or "_copied_definition" not in tm)
+                        else tc.effective_behavior
+                    )
+                    if (
+                        type(tc_beh).modify_tomorrow_day_fun
+                        is not CardBehavior.modify_tomorrow_day_fun
+                    ):
+                        needs_full_end_day = True
+                        has_loop2 = True
+                        has_loop3 = opponents_awake
+                        break
 
         eval_sim = terminal_sim
         returned_to_hand: list[CardInstance] | None = None
@@ -5510,7 +5511,6 @@ class OsmiumAI(HydrogenAI):
                         today_total_fun += ra
 
         if has_loop3:
-            opp_has_sweeper: bool | None = None
             played_len = len(played_today)
             hand_len = len(player.hand)
             for c in played_today:
@@ -5536,42 +5536,12 @@ class OsmiumAI(HydrogenAI):
                         if idx != player_index
                     ):
                         today_total_fun -= (
-                            3.6 if played_len <= 3 else 1.9
+                            4.5 if played_len <= 3 else 2.4
                         )
                 elif eff_title == "Puerto Rico":
-                    if opp_has_sweeper is None:
-                        opp_has_sweeper = any(
-                            any(
-                                _effective_card_title(tc) == "Photo Shoot"
-                                for tc in players[idx].tomorrow_cards
-                            )
-                            or any(
-                                _effective_card_title(oc)
-                                == "Euchre Awards Ceremony"
-                                for oc in players[idx].played_today
-                            )
-                            for idx in range(4)
-                            if idx != player_index and not players[idx].asleep
-                        )
-                    today_total_fun -= 1.25 + (0.6 if opp_has_sweeper else 0.0)
+                    today_total_fun -= 1.25
                 elif eff_title == "Scout Other Cottages":
-                    if opp_has_sweeper is None:
-                        opp_has_sweeper = any(
-                            any(
-                                _effective_card_title(tc) == "Photo Shoot"
-                                for tc in players[idx].tomorrow_cards
-                            )
-                            or any(
-                                _effective_card_title(oc)
-                                == "Euchre Awards Ceremony"
-                                for oc in players[idx].played_today
-                            )
-                            for idx in range(4)
-                            if idx != player_index and not players[idx].asleep
-                        )
-                    today_total_fun -= 0.40 * awake_opps + (
-                        0.75 if opp_has_sweeper else 0.0
-                    )
+                    today_total_fun -= 0.40 * awake_opps
                 elif eff_title == "San Juan":
                     t_idx = c.markers.get("target_player_index")
                     if (
@@ -6144,7 +6114,7 @@ class OsmiumAI(HydrogenAI):
                 if ftp_cnt:
                     adj -= float(ftp_cnt) * (4.5 if played_len <= 3 else 2.4)
                 if pwtk_cnt:
-                    adj -= float(pwtk_cnt) * (3.6 if played_len <= 3 else 1.9)
+                    adj -= float(pwtk_cnt) * (4.5 if played_len <= 3 else 2.4)
         adj += _awake_opp_new_cards_adjustment(
             term_sim,
             player_index,
@@ -7813,6 +7783,7 @@ class OsmiumAI(HydrogenAI):
                         "beach-conversation",
                         "swimming",
                         "carcassonne",
+                        "euchre-awards-ceremony",
                     )
                 )
                 or (
@@ -7878,18 +7849,7 @@ class OsmiumAI(HydrogenAI):
                     ):
                         c_blocked_mask = 0xFF
                     else:
-                        c_blocked_mask = (
-                            (
-                                (_MASK_FOOD | _MASK_BOARD_GAME)
-                                if (c_pf & _PF_HAS_EUCHRE_AWARDS)
-                                else 0
-                            )
-                            | (
-                                (_MASK_SOCIAL | _MASK_RELAX)
-                                if (c_pf & _PF_HAS_PHOTO_SHOOT)
-                                else 0
-                            )
-                        )
+                        c_blocked_mask = 0
                 else:
                     c_blocked_mask = 0
             else:
@@ -8681,6 +8641,7 @@ class OsmiumAI(HydrogenAI):
         root_inplace_ok = (
             use_inplace_play
             and not root_has_kts
+            and not base_sim._has_opp_suitcase_ref  # type: ignore[attr-defined]
             and base_sim._fun_at_start_of_day is not None  # type: ignore[attr-defined]
             and not (base_pf & _INPLACE_PF_EXCLUDE)
             and not (
@@ -8715,8 +8676,6 @@ class OsmiumAI(HydrogenAI):
             base_sim._played_items_shared if root_inplace_ok else True  # type: ignore[attr-defined]
         )
         root_inc: object = _INC_UNSET if (no_cond_char_root and root_inplace_ok) else None
-        root_has_euchre = bool(base_pf & _PF_HAS_EUCHRE_AWARDS)
-        root_has_photo = bool(base_pf & _PF_HAS_PHOTO_SHOOT)
         bg_opps_root = 0
         for o_i, opp_r in enumerate(b_ps):
             if o_i != player_index:
@@ -8777,14 +8736,6 @@ class OsmiumAI(HydrogenAI):
                 and not (
                     root_played_shared
                     and (cand_meta.played_board_flags & _PF_ALL_TAGS)
-                )
-                and not (
-                    root_has_euchre
-                    and ((cand_meta.tag_mask | root_grant_mask) & _EUCHRE_TAG_MASK)
-                )
-                and not (
-                    root_has_photo
-                    and ((cand_meta.tag_mask | root_grant_mask) & _PHOTO_TAG_MASK)
                 )
             ):
                 orig_e_r = base_player.energy
@@ -9228,6 +9179,7 @@ class OsmiumAI(HydrogenAI):
                 s_inplace_ok = (
                     use_inplace_play
                     and not s_has_kts
+                    and not state._has_opp_suitcase_ref  # type: ignore[attr-defined]
                     and state._fun_at_start_of_day is not None  # type: ignore[attr-defined]
                     and not (s_pf & _INPLACE_PF_EXCLUDE)
                     and not (
@@ -9262,8 +9214,6 @@ class OsmiumAI(HydrogenAI):
                     state._played_items_shared if s_inplace_ok else True  # type: ignore[attr-defined]
                 )
                 s_inc: object = _INC_UNSET if (no_cond_char_root and s_inplace_ok) else None
-                s_has_euchre = bool(s_pf & _PF_HAS_EUCHRE_AWARDS)
-                s_has_photo = bool(s_pf & _PF_HAS_PHOTO_SHOOT)
                 s_ps = state.players
                 step_turns = turns_so_far if extra_active else turns_so_far + 1
                 for hand_idx, known_cost in candidates:
@@ -9348,14 +9298,6 @@ class OsmiumAI(HydrogenAI):
                         and not (
                             s_played_shared
                             and (cand_meta.played_board_flags & _PF_ALL_TAGS)
-                        )
-                        and not (
-                            s_has_euchre
-                            and ((cand_meta.tag_mask | s_grant_mask) & _EUCHRE_TAG_MASK)
-                        )
-                        and not (
-                            s_has_photo
-                            and ((cand_meta.tag_mask | s_grant_mask) & _PHOTO_TAG_MASK)
                         )
                     ):
                         if not cand_meta.has_on_play:
@@ -9864,31 +9806,9 @@ class OsmiumAI(HydrogenAI):
                 self._prepare_observable_game(game, player_index)
             )
             sim_p = sim.players[player_index]
-            today_fun = game.fun_scored_today(live_player)
-            next_tom: list[CardInstance] = []
-            for c in live_player.played_today:
-                eff_t = _effective_card_title(c)
-                if eff_t == "Chuck a Frisbee" or (
-                    eff_t == "Nos Shirt" and today_fun > 7
-                ):
-                    sim_p.hand.append(CardInstance(c.instance_id, c.definition))
-                    continue
-                if not c.effective_behavior.has_tomorrow_action:
-                    continue
-                if eff_t == "Date's First Nos" and today_fun < 2:
-                    continue
-                if eff_t == "Epic Prank":
-                    t_idx = (
-                        c.markers.get("target_player_index")
-                        if c.markers
-                        else None
-                    )
-                    if (
-                        isinstance(t_idx, int)
-                        and today_fun < game.fun_scored_today(game.players[t_idx])
-                    ):
-                        continue
-                next_tom.append(_clone_card(c))
+            next_tom = _build_asleep_next_tomorrow(
+                game, player_index, live_player, sim_p
+            )
             days_left_eod = DAY_COUNT - game.day
             if getattr(sim, "_all_canonical_defs", False) and any(
                 c.definition.slug not in _OSMIUM_SPEC_BY_SLUG

@@ -29,10 +29,10 @@ class PlayWithTheKidsTests(unittest.TestCase):
                         make_card("fajitas") for _ in range(opponent_count)
                     )
 
-                self.assertEqual(game.card_fun(0, card), 7)
+                self.assertEqual(game.card_fun(0, card), 8)
                 game.end_day()
 
-                self.assertEqual(player.fun, 7)
+                self.assertEqual(player.fun, 8)
 
     def test_does_not_score_bonus_when_opponent_played_more_even_with_larger_hand(
         self,
@@ -54,7 +54,7 @@ class PlayWithTheKidsTests(unittest.TestCase):
         from thenos.ais.carbon import _carbon_copy_game
         from thenos.ais.hydrogen import _hydrogen_copy_game
 
-        for opp_played, expected_total in ((1, 7), (2, 7), (3, 3)):
+        for opp_played, expected_total in ((1, 8), (2, 8), (3, 3)):
             with self.subTest(opp_played=opp_played):
                 game = empty_game()
                 player = game.players[0]

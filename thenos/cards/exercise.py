@@ -106,7 +106,7 @@ class PlayWithTheKidsBehavior(CardBehavior):
             for opponent in game.players
             if opponent is not player
         )
-        bonus = 4 if played_most_cards else 0
+        bonus = 5 if played_most_cards else 0
         return card.effective_base_fun + bonus
 
 
@@ -146,9 +146,6 @@ class DropASkiBehavior(CardBehavior):
     ) -> int:
         bonus = 5 if len(player.hand) == 1 else 0
         return card.effective_base_fun + bonus
-
-
-SlalomStartBehavior = DropASkiBehavior
 
 
 class SkiOnCousinsShouldersBehavior(CardBehavior):
@@ -370,8 +367,6 @@ DROP_A_SKI = CardDefinition(
     behavior=DropASkiBehavior(),
 )
 
-SLALOM_START = DROP_A_SKI
-
 SKI_ON_COUSINS_SHOULDERS = CardDefinition(
     slug="ski-on-shoulders",
     title="Ski on Shoulders",
@@ -445,7 +440,7 @@ NAVY_SEALING = CardDefinition(
     title="Navy SEALing",
     tags=frozenset({"Exercise", "Outdoors"}),
     cost=7,
-    base_fun=5,
+    base_fun=4,
     behavior=NavySEALingBehavior(),
 )
 

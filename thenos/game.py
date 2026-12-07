@@ -1163,6 +1163,15 @@ class Game:
             if self._fun_at_start_of_day is not None
             else start_of_scoring
         )
+        for player_index, player in enumerate(self.players):
+            day_fun = player.fun - baseline[player_index]
+            for card in player.tomorrow_cards:
+                new_day_fun = card.effective_behavior.modify_tomorrow_day_fun(
+                    self, player, card, day_fun
+                )
+                if new_day_fun != day_fun:
+                    player.fun += new_day_fun - day_fun
+                    day_fun = new_day_fun
         self._fun_scored_today = tuple(
             player.fun - base
             for player, base in zip(self.players, baseline, strict=True)

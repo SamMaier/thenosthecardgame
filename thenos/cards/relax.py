@@ -225,14 +225,22 @@ class FloatingBehavior(CardBehavior):
 
 
 class ColouringBehavior(CardBehavior):
-    """Grant the Relax tag to every card played after this today."""
+    """Score one Fun for each distinct tag played by this player today."""
 
-    def granted_after_tags(
+    def fun_value(
         self,
+        game: Game,
         player: PlayerState,
-        source: CardInstance,
-    ) -> frozenset[str]:
-        return frozenset({"Relax"})
+        card: CardInstance,
+    ) -> int:
+        unique_tags: set[str] = set()
+        for played_card in player.played_today:
+            unique_tags.update(
+                played_card.definition.tags
+                if not played_card.markers
+                else played_card.tags
+            )
+        return card.effective_base_fun + len(unique_tags)
 
 
 class PaintBehavior(CardBehavior):
@@ -391,8 +399,8 @@ COLOURING = CardDefinition(
     slug="colouring",
     title="Colouring",
     tags=frozenset({"Relax"}),
-    cost=3,
-    base_fun=0,
+    cost=1,
+    base_fun=-1,
     behavior=ColouringBehavior(),
 )
 

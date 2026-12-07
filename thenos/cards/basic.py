@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from thenos.cards.base import CardBehavior, CardDefinition, CardInstance
+from thenos.cards.fun_effects import _is_last_matching
 
 if TYPE_CHECKING:
     from thenos.game import Game
@@ -369,26 +370,24 @@ class EuchreTournamentBehavior(CardBehavior):
 
 
 class EuchreTournamentAwardsCeremonyBehavior(CardBehavior):
-    """Pick a card from the Suitcase whenever a later Food or Board Game card is played today."""
+    """Double Fun on the last Board Game played before this card today."""
 
-    tags = frozenset({"Food", "Board Game"})
-
-    def on_card_play(
+    def modify_fun(
         self,
         game: Game,
         player: PlayerState,
         source: CardInstance,
-        played_card: CardInstance,
-    ) -> None:
-        if (
-            played_card is not source
-            and source in player.played_today
-            and played_card in player.played_today
-            and player.played_today.index(played_card)
-            > player.played_today.index(source)
-            and bool(self.tags.intersection(played_card.tags))
+        target: CardInstance,
+        current_fun: int,
+    ) -> int:
+        if _is_last_matching(
+            player,
+            source,
+            target,
+            lambda candidate: "Board Game" in candidate.tags,
         ):
-            game.pick_from_suitcase(game.players.index(player))
+            return current_fun * 2
+        return current_fun
 
 
 class MakePlansBehavior(CardBehavior):
@@ -543,7 +542,7 @@ EUCHRE_TOURNAMENT_AWARDS_CEREMONY = CardDefinition(
     slug="euchre-awards-ceremony",
     title="Euchre Awards Ceremony",
     tags=frozenset({"Social", "Outdoors"}),
-    cost=4,
+    cost=3,
     behavior=EuchreTournamentAwardsCeremonyBehavior(),
 )
 

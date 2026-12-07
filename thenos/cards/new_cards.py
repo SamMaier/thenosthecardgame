@@ -152,7 +152,7 @@ class QuacksBehavior(CardBehavior):
 POTATO_PANCAKES = CardDefinition(
     slug="potato-pancakes", title="Potato Pancakes",
     tags=frozenset({"Food", "Outdoors"}),
-    cost=2, behavior=PotatoPancakesBehavior(),
+    cost=3, behavior=PotatoPancakesBehavior(),
 )
 READ_THE_RADAR = CardDefinition(
     slug="read-the-radar", title="Read the Radar", tags=frozenset({"Relax"}),

@@ -254,7 +254,6 @@ class UITests(unittest.TestCase):
             "hold-the-baby",
             "forced-family-fun",
             "medical-advice",
-            "rouladen",
         }
 
         played_slugs: set[str] = set()
@@ -1063,7 +1062,7 @@ class UITests(unittest.TestCase):
             self.assertEqual(bcm["effective_cost"], 0)
             self.assertTrue(bcm["playable"])
 
-            # Play Colouring, then Chuck a Frisbee -> verify Chuck gains "Relax" in all_tags
+            # Play Colouring, then Chuck a Frisbee -> verify Colouring scores -1 + unique tags
             col_idx = next(c["hand_index"] for c in hand if c["slug"] == "colouring")
             snap = self._submit(
                 sid, snap["prompt"]["prompt_id"], {"action": "play", "hand_index": col_idx}
@@ -1073,10 +1072,14 @@ class UITests(unittest.TestCase):
             snap = self._submit(
                 sid, snap["prompt"]["prompt_id"], {"action": "play", "hand_index": cf_idx}
             )
+            col_played = next(
+                c for c in snap["players"][0]["played_today"] if c["slug"] == "colouring"
+            )
+            self.assertEqual(col_played["current_fun"], 4)
             chuck_played = next(
                 c for c in snap["players"][0]["played_today"] if c["slug"] == "chuck-a-frisbee"
             )
-            self.assertIn("Relax", chuck_played["all_tags"])
+            self.assertEqual(chuck_played["all_tags"], ["Exercise", "Outdoors"])
 
             # Play Leftovers -> copy earlier Fajitas for free
             hand = snap["players"][0]["hand"]

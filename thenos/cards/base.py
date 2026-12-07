@@ -194,6 +194,16 @@ class CardBehavior:
         """Apply this active card's Tomorrow text to ``target``'s Fun."""
         return current_fun
 
+    def modify_tomorrow_day_fun(
+        self,
+        game: Game,
+        player: PlayerState,
+        card: CardInstance,
+        day_fun: int,
+    ) -> int:
+        """Adjust this player's net Fun scored today via an active Tomorrow card."""
+        return day_fun
+
     def on_score(
         self,
         game: Game,

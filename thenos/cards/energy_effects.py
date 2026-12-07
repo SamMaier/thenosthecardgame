@@ -226,6 +226,40 @@ class TomorrowEnergyForTagBehavior(CardBehavior):
         return current_cost
 
 
+class RouladenBehavior(CardBehavior):
+    """Discount tomorrow's cards if this player tied or led in Fun today."""
+
+    has_tomorrow_action = True
+
+    def on_end_day(
+        self,
+        game: Game,
+        player: PlayerState,
+        card: CardInstance,
+    ) -> None:
+        my_fun_today = game.fun_scored_today(player)
+        if (
+            any(
+                my_fun_today < game.fun_scored_today(opponent)
+                for opponent in game.players
+                if opponent is not player
+            )
+            and card in player.played_today
+        ):
+            player.played_today.remove(card)
+            game.discard_card(card)
+
+    def modify_tomorrow_energy_cost(
+        self,
+        game: Game,
+        player: PlayerState,
+        source: CardInstance,
+        target: CardInstance,
+        current_cost: int,
+    ) -> int:
+        return current_cost - 1
+
+
 class MedicalAdviceBehavior(CardBehavior):
     """Pick three cards, penalize previous cards, and tax later cards."""
 
@@ -328,8 +362,8 @@ ROULADEN = CardDefinition(
     slug="rouladen",
     title="Rouladen",
     tags=frozenset({"Food"}),
-    cost=5,
-    behavior=EnergyForAllCardsAfterBehavior(-1),
+    cost=2,
+    behavior=RouladenBehavior(),
 )
 
 PONYBACK = CardDefinition(
@@ -377,7 +411,7 @@ MEDICAL_ADVICE = CardDefinition(
     slug="medical-advice",
     title="Medical Advice",
     tags=frozenset({"Social"}),
-    cost=1,
+    cost=2,
     behavior=MedicalAdviceBehavior(),
 )
 

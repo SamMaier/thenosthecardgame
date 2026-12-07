@@ -75,12 +75,19 @@ def _is_after_for_cost(
     return False
 
 
-def _is_today_and_matches(
+def _is_last_matching(
     player: PlayerState,
+    source: CardInstance,
     target: CardInstance,
     predicate: TagPredicate,
 ) -> bool:
-    return _today_position(player, target) is not None and predicate(target)
+    source_position = _today_position(player, source)
+    if source_position is None:
+        return False
+    for card in reversed(player.played_today[:source_position]):
+        if predicate(card):
+            return card is target
+    return False
 
 
 def _is_next_matching(
@@ -138,68 +145,6 @@ def _is_nth_matching(
         len(matching_after) >= ordinal
         and matching_after[ordinal - 1] is target
     )
-
-
-class FunForTagTodayBehavior(CardBehavior):
-    """Add Fun to every matching card played today, including this card."""
-
-    def __init__(self, tag: str, bonus: int) -> None:
-        self.tag = tag
-        self.bonus = bonus
-
-    def modify_fun(
-        self,
-        game: Game,
-        player: PlayerState,
-        source: CardInstance,
-        target: CardInstance,
-        current_fun: int,
-    ) -> int:
-        if _is_today_and_matches(player, target, lambda card: self.tag in card.tags):
-            return current_fun + self.bonus
-        return current_fun
-
-
-class ZeroFunForTagTodayBehavior(CardBehavior):
-    """Set every matching card played today to zero Fun."""
-
-    def __init__(self, tag: str) -> None:
-        self.tag = tag
-
-    def modify_fun(
-        self,
-        game: Game,
-        player: PlayerState,
-        source: CardInstance,
-        target: CardInstance,
-        current_fun: int,
-    ) -> int:
-        if _is_today_and_matches(player, target, lambda card: self.tag in card.tags):
-            return 0
-        return current_fun
-
-
-class ZeroFunForTagsTodayBehavior(CardBehavior):
-    """Set every card with any of several tags played today to zero Fun."""
-
-    def __init__(self, tags: frozenset[str]) -> None:
-        self.tags = tags
-
-    def modify_fun(
-        self,
-        game: Game,
-        player: PlayerState,
-        source: CardInstance,
-        target: CardInstance,
-        current_fun: int,
-    ) -> int:
-        if _is_today_and_matches(
-            player,
-            target,
-            lambda card: bool(self.tags.intersection(card.tags)),
-        ):
-            return 0
-        return current_fun
 
 
 class TomorrowFunForTagBehavior(CardBehavior):
@@ -323,32 +268,6 @@ class FunForTagsBeforeAndAfterBehavior(CardBehavior):
         return current_fun
 
 
-class FunFromOtherCardsWrittenCostBehavior(CardBehavior):
-    """Adjust this card's Fun by the written costs of cards played before it today."""
-
-    def __init__(self, multiplier: int = 1) -> None:
-        self.multiplier = multiplier
-
-    def fun_value(
-        self,
-        game: Game,
-        player: PlayerState,
-        card: CardInstance,
-    ) -> int:
-        written_cost_total = sum(
-            before_card.definition.cost
-            for before_card in game.cards_played_before(player, card)
-        )
-        return card.effective_base_fun + self.multiplier * written_cost_total
-
-
-class WakeboardBehavior(FunFromOtherCardsWrittenCostBehavior):
-    """Reduce this card's Fun by other cards' written Energy costs."""
-
-    def __init__(self) -> None:
-        super().__init__(multiplier=-1)
-
-
 class CouchTubeBehavior(CardBehavior):
     """Score a bonus when you finish today with only one other card down."""
 
@@ -433,58 +352,6 @@ class FunForNextTagWrittenCostBehavior(CardBehavior):
             lambda card: self.tag in card.tags,
         ):
             return current_fun + self.multiplier * target.definition.cost
-        return current_fun
-
-
-class FunEqualToNextTagWrittenCostBehavior(CardBehavior):
-    """Set the next matching card's Fun to twice its printed Energy cost."""
-
-    def __init__(self, tag: str, multiplier: int = 2) -> None:
-        self.tag = tag
-        self.multiplier = multiplier
-
-    def modify_fun(
-        self,
-        game: Game,
-        player: PlayerState,
-        source: CardInstance,
-        target: CardInstance,
-        current_fun: int,
-    ) -> int:
-        if _is_next_matching(
-            player,
-            source,
-            target,
-            lambda card: self.tag in card.tags,
-        ):
-            return self.multiplier * target.definition.cost
-        return current_fun
-
-
-class FunForNthTagBehavior(CardBehavior):
-    """Add Fun to a particular matching card after this card today."""
-
-    def __init__(self, tag: str, ordinal: int, bonus: int) -> None:
-        self.tag = tag
-        self.ordinal = ordinal
-        self.bonus = bonus
-
-    def modify_fun(
-        self,
-        game: Game,
-        player: PlayerState,
-        source: CardInstance,
-        target: CardInstance,
-        current_fun: int,
-    ) -> int:
-        if _is_nth_matching(
-            player,
-            source,
-            target,
-            lambda card: self.tag in card.tags,
-            self.ordinal,
-        ):
-            return current_fun + self.bonus
         return current_fun
 
 
@@ -872,7 +739,6 @@ OUTDOOR_MOVIE = CardDefinition(
     title="Outdoor Movie",
     tags=frozenset({"Relax", "Outdoors"}),
     cost=2,
-    base_fun=1,
     behavior=FunForTagBeforeBehavior("Relax", 2),
 )
 

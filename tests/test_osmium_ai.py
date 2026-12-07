@@ -36,8 +36,8 @@ from thenos.ais.hydrogen import (
     _MASK_RELAX,
     _MASK_SOCIAL,
     _MF_ADE,
+    _PF_HAS_END_DAY,
     _PF_HAS_FUN_VAL,
-    _PF_HAS_PHOTO_SHOOT,
     _PF_HAS_SIG_MARKER,
     _QGLOB_COUCH_TUBE,
     _QGLOB_DOCK,
@@ -277,7 +277,7 @@ class OsmiumAITests(unittest.TestCase):
         self.assertEqual(idx, 0)
         self.assertEqual(player.hand, hand_before)
 
-        # Tell a Story places a high-value combo card on top of the Trunk (e.g. Rouladen for BCM).
+        # Tell a Story places a high-value combo card on top of the Trunk (e.g. Beaver Burgers for BCM).
         tas_game = _osmium_game(seed=92)
         tas_game.day = 3
         tas_p = tas_game.players[0]
@@ -285,13 +285,13 @@ class OsmiumAITests(unittest.TestCase):
         tas_p.played_today = [make_card("epic-duels"), make_card("tell-a-story")]
         tas_p.hand = [
             make_card("bougie-coffee-machine"),
-            make_card("rouladen"),
+            make_card("beaver-burgers"),
             make_card("zumba"),
         ]
         tas_idx = tas_game.ais[0].choose_card_to_discard(
             tas_game, 0, tuple(tas_p.hand)
         )
-        self.assertEqual(tas_p.hand[tas_idx].definition.slug, "rouladen")
+        self.assertEqual(tas_p.hand[tas_idx].definition.slug, "beaver-burgers")
 
     def test_leftovers_branches_align_with_copy_chain_not_marker(self):
         game = _osmium_game(seed=93)
@@ -483,7 +483,7 @@ class OsmiumAITests(unittest.TestCase):
         self.assertEqual(serial.ais["Osmium"], parallel.ais["Osmium"])
         self.assertEqual(serial.ais["Random"], parallel.ais["Random"])
 
-    def test_colouring_played_before_non_relax_cards_with_relax_scaler(self):
+    def test_colouring_and_relax_scaler_ordering_and_scoring(self):
         game = _osmium_game(seed=101)
         game.day = 6
         p = game.players[0]
@@ -505,8 +505,11 @@ class OsmiumAITests(unittest.TestCase):
             idx = game.ais[0].choose_card_to_play(game, 0, playable)
             play_order.append(p.hand[idx].title)
             game.play_card(0, idx)
-        # Optimal: Sweet Lawn Chair (0) -> Colouring (0+2=2) -> Tres Fute (1+2=3) => 5 Fun.
-        self.assertEqual(play_order, ["Sweet Lawn Chair", "Colouring", "Tres Fute"])
+        # Optimal: Sweet Lawn Chair (0) before Colouring (-1+2+3=4) and Tres Fute (1) => 5 Fun.
+        self.assertLess(
+            play_order.index("Sweet Lawn Chair"),
+            play_order.index("Colouring"),
+        )
         self.assertEqual(sum(game.card_fun(0, c) for c in p.played_today), 5)
 
     def test_after_dinner_entertainment_orders_food_then_ade_then_exercise(self):
@@ -1187,7 +1190,7 @@ class OsmiumAITests(unittest.TestCase):
         )
         self.assertEqual(cp.hand[c_idx].definition.slug, "adventure-race")
 
-        # After Last Year's Shirt with Bougie Coffee Machine in hand, place Rouladen on Trunk.
+        # After Last Year's Shirt with Bougie Coffee Machine in hand, place Beaver Burgers on Trunk.
         bcm_game = _osmium_game(seed=126)
         bcm_game.day = 3
         bp = bcm_game.players[0]
@@ -1195,13 +1198,13 @@ class OsmiumAITests(unittest.TestCase):
         bp.played_today = [make_card("epic-duels"), make_card("last-years-shirt")]
         bp.hand = [
             make_card("bougie-coffee-machine"),
-            make_card("rouladen"),
+            make_card("beaver-burgers"),
             make_card("zumba"),
         ]
         b_idx = bcm_game.ais[0].choose_card_to_discard(
             bcm_game, 0, tuple(bp.hand)
         )
-        self.assertEqual(bp.hand[b_idx].definition.slug, "rouladen")
+        self.assertEqual(bp.hand[b_idx].definition.slug, "beaver-burgers")
 
         # Live play ordering: play Last Year's Shirt before Assorted Cutlery to set up Adventure Race.
         play_game = _osmium_game(seed=127)
@@ -2128,41 +2131,47 @@ class OsmiumAITests(unittest.TestCase):
             ref_v = ai._evaluate_terminal_day(ref_sim, 0)
             self.assertAlmostEqual(fast_v, ref_v, places=9, msg=f"case={(day, p0_slugs, p1_slugs)}")
 
-    def test_euchre_awards_ceremony_fast_on_card_play_parity(self):
-        for follow_slug, all_tags in (("calzones", False), ("azul", False), ("waterski", False), ("nap", True)):
+    def test_euchre_awards_ceremony_fast_scoring_parity(self):
+        for slugs in (
+            ("azul", "euchre-awards-ceremony"),
+            ("tres-fute", "azul", "m-ms", "euchre-awards-ceremony", "splendor"),
+        ):
             g_van = _osmium_game(seed=326)
             g_van.day = 3
             g_van._is_setup = True
             g_van.suitcase = [make_card("splendor"), make_card("movie"), make_card("campfire"), make_card("nap")]
             g_van.trunk = [make_card("calzones") for _ in range(10)]
-            g_van.players[0].energy = 7
-            g_van.players[0].played_today = [make_card("euchre-awards-ceremony")]
-            follow = make_card(follow_slug)
-            if all_tags:
-                follow.markers["_all_tags"] = True
-            g_van.players[0].hand = [follow]
+            g_van.players[0].energy = 10
+            g_van.players[0].played_today = [make_card(s) for s in slugs]
 
             ai = OsmiumAI(random.Random(326))
             sim = ai._prepare_observable_game(g_van, 0)
-            g_van.play_card(0, 0)
-            sim.play_card(0, 0)
-
-            self.assertEqual(
-                [c.definition.slug for c in sim.players[0].hand],
-                [c.definition.slug for c in g_van.players[0].hand],
-            )
-            self.assertEqual(
-                [c.definition.slug for c in sim.suitcase],
-                [c.definition.slug for c in g_van.suitcase],
-            )
+            exact = sum(g_van.card_fun(0, c) for c in g_van.players[0].played_today)
+            fast_score, _ = sim.score_played_today_fast(0)
+            self.assertEqual(fast_score, exact)
 
     def test_inline_classic_book_sing_song_and_continuation_fast_path(self):
         ai = OsmiumAI(random.Random(327))
+        class _GrantRelaxBehavior(CardBehavior):
+            def granted_after_tags(self, player, source):
+                return frozenset({"Relax"})
+
+        grant_relax = CardInstance(
+            9899,
+            CardDefinition(
+                slug="grant-relax",
+                title="Grant Relax",
+                tags=frozenset({"Relax"}),
+                cost=0,
+                base_fun=0,
+                behavior=_GrantRelaxBehavior(),
+            ),
+        )
         # Classic Book & Sing Song cost parity (with Classic Book in hand vs played, and _extra_tags/_all_tags active)
         for played_slugs, opp_slugs, use_extra_tags in (
             (("movie", "campfire"), ("campfire",), False),
             (("classic-book", "movie"), ("waterski",), False),
-            (("colouring", "waterski"), ("waterski",), True),
+            (("waterski",), ("waterski",), True),
         ):
             g = _osmium_game(seed=327)
             g.day = 3
@@ -2173,7 +2182,11 @@ class OsmiumAITests(unittest.TestCase):
             cb = make_card("classic-book")
             ss = make_card("sing-song")
             g.players[0].hand = [cb, ss]
-            g.players[0].played_today = [make_card(s) for s in played_slugs]
+            g.players[0].played_today = (
+                [grant_relax, *(make_card(s) for s in played_slugs)]
+                if use_extra_tags
+                else [make_card(s) for s in played_slugs]
+            )
             g.players[1].played_today = [make_card(s) for s in opp_slugs]
             if use_extra_tags:
                 g._sync_played_today_tags(g.players[0])
@@ -2214,7 +2227,7 @@ class OsmiumAITests(unittest.TestCase):
         comm_count = sum(
             1 for slug in CARD_REGISTRY if _HYDROGEN_META_BY_SLUG[slug].comm_kind != _COMM_NONE
         )
-        self.assertEqual(comm_count, 54)
+        self.assertEqual(comm_count, 56)
         self.assertTrue(_HYDROGEN_META_BY_SLUG["carcassonne"].is_adj_next_tail)
         for non_comm in (
             "doritos",
@@ -2273,14 +2286,8 @@ class OsmiumAITests(unittest.TestCase):
             )
 
         self.assertEqual(blocked_for(["waterski", "movie"]), 0)
-        self.assertEqual(
-            blocked_for(["euchre-awards-ceremony"]),
-            _MASK_FOOD | _MASK_BOARD_GAME,
-        )
-        self.assertEqual(
-            blocked_for(["movie"], ["photo-shoot"]),
-            _MASK_SOCIAL | _MASK_RELAX,
-        )
+        self.assertEqual(blocked_for(["euchre-awards-ceremony"]), 0xFF)
+        self.assertEqual(blocked_for(["movie"], ["photo-shoot"]), 0)
         self.assertEqual(blocked_for(["water-volleyball"]), _MASK_EXERCISE)
         self.assertEqual(blocked_for(["water-volleyball", "waterski"]), 0)
         self.assertEqual(blocked_for(["schwank"]), _MASK_EXERCISE)
@@ -2297,7 +2304,7 @@ class OsmiumAITests(unittest.TestCase):
         )
         self.assertEqual(blocked_for(["christmas-name-draw"]), 0xFF)
         self.assertEqual(blocked_for(["colouring", "waterski"]), 0)
-        self.assertEqual(blocked_for(["colouring"], ["photo-shoot"]), 0xFF)
+        self.assertEqual(blocked_for(["colouring"], ["photo-shoot"]), 0)
 
     def test_wave7_search_dedup_exact_boundaries(self):
         ai = OsmiumAI(random.Random(702))
@@ -2338,13 +2345,12 @@ class OsmiumAITests(unittest.TestCase):
         self.assertEqual(act_bub, 0)
         self.assertAlmostEqual(val_bub, 8.0, places=9)
 
-        # Euchre Awards Ceremony triggers Suitcase pick when Food follows, beating Calzones-first.
+        # Euchre Awards Ceremony doubles the last Board Game before it (Azul 4->8), beating EAC-first.
         act_euc, val_euc, _ = run_day6_search(
-            ("euchre-awards-ceremony", "calzones", "movie"),
+            ("euchre-awards-ceremony", "azul"),
             energy=7,
-            suitcase_slugs=("splendor", "nap", "nap", "nap"),
         )
-        self.assertEqual(act_euc, 0)
+        self.assertEqual(act_euc, 1)
         self.assertAlmostEqual(val_euc, 8.0, places=9)
 
         # Water Volleyball before Spikeball must preserve the +4 Exercise bonus.
@@ -2729,42 +2735,34 @@ class OsmiumAITests(unittest.TestCase):
                     state, player_index, hand_idx, known_cost
                 )
 
-        # 1. Photo Shoot tomorrow: non-Social/non-Relax play in-place, Social/Relax trigger Suitcase pickup.
+        # 1. Photo Shoot tomorrow: doubles day Fun <= 10 (10 -> 20), avoids overshooting to 11, and matches ref.
         g_ps = _osmium_game(seed=1001)
-        g_ps.day = 4
+        g_ps.day = 6
         g_ps._is_setup = True
         g_ps.suitcase = [make_card(s) for s in ("waterski", "movie", "splendor", "azul")]
         g_ps.trunk = [make_card("calzones") for _ in range(10)]
-        g_ps.players[0].energy = 7
+        g_ps.players[0].energy = 10
         g_ps.players[0].tomorrow_cards = [make_card("photo-shoot")]
         g_ps.players[0].hand = [
             make_card(s)
-            for s in ("waterski", "azul", "calzones", "wingspan", "movie", "nap")
+            for s in ("wakeboard", "tres-fute")
         ]
         ai_fast = OsmiumAI(random.Random(1002))
         ai_ref = _MaterializedRefOsmiumAI(random.Random(1002))
         sim_ps_a = ai_fast._prepare_observable_game(g_ps, 0)
         sim_ps_a._capture_day_start_fun()
-        self.assertTrue(bool(sim_ps_a._p_flags[0] & _PF_HAS_PHOTO_SHOOT))
+        self.assertTrue(bool(sim_ps_a._p_flags[0] & _PF_HAS_END_DAY))
         sim_ps_b = ai_ref._prepare_observable_game(g_ps, 0)
         sim_ps_b._capture_day_start_fun()
         act_a, val_a, tbl_a = ai_fast._search_best_day_plan_with_table(sim_ps_a, 0)
         act_b, val_b, tbl_b = ai_ref._search_best_day_plan_with_table(sim_ps_b, 0)
+        self.assertEqual(act_a, 0)
         self.assertEqual(act_a, act_b)
+        self.assertAlmostEqual(val_a, 20.0, places=12)
         self.assertAlmostEqual(val_a, val_b, places=12)
         self.assertEqual(set(tbl_a), set(tbl_b))
         for k in tbl_a:
             self.assertAlmostEqual(tbl_a[k][0], tbl_b[k][0], places=12)
-            self.assertEqual(
-                len(tbl_a[k][1].players[0].hand),
-                len(tbl_b[k][1].players[0].hand),
-            )
-        # Non-Social/Relax followed directly by Social/Relax triggers pick identically in fast sim.
-        sim_step = ai_fast._prepare_observable_game(g_ps, 0)
-        sim_step.play_card(0, 1)  # azul (Board Game) -> no pick
-        self.assertEqual(len(sim_step.players[0].hand), 5)
-        sim_step.play_card(0, 3)  # movie (Social) -> triggers Photo Shoot pick (+1 card -1 played = 5)
-        self.assertEqual(len(sim_step.players[0].hand), 5)
 
         # 2. _MF_ADE in Fast Path 3, Fast Path 3b (copied/all_tags), Slow Path (custom card), and blocked mask.
         self.assertEqual(_HYDROGEN_META_BY_SLUG["after-dinner-entertainment"].mod_fun_kind, _MF_ADE)
@@ -3041,7 +3039,7 @@ class OsmiumAITests(unittest.TestCase):
         for k in tbl_f:
             self.assertAlmostEqual(tbl_f[k][0], tbl_fr[k][0], places=12)
 
-        # 5. Copied Photo Shoot in tomorrow_cards must block Social/Relax in _compute_blocked_tag_mask.
+        # 5. Copied Photo Shoot in tomorrow_cards preserves canonical search parity and does not falsely block tags.
         g_cps = _osmium_game(seed=1111)
         g_cps.day = 6
         g_cps._is_setup = True
@@ -3070,13 +3068,14 @@ class OsmiumAITests(unittest.TestCase):
             _compute_blocked_tag_mask(
                 sim_cps.players[0], sim_cps._p_flags[0], _HYDROGEN_META_BY_SLUG
             ),
-            0xFF,
+            0,
         )
         act_cp, val_cp, tbl_cp = ai_cps._search_best_day_plan_with_table(sim_cps, 0)
         sim_cps_r = ai_cps_ref._prepare_observable_game(g_cps, 0)
         sim_cps_r._capture_day_start_fun()
         act_cpr, val_cpr, tbl_cpr = ai_cps_ref._search_best_day_plan_with_table(sim_cps_r, 0)
-        self.assertEqual(act_cp, 0)
+        self.assertIn(act_cp, (0, 1))
+        self.assertAlmostEqual(val_cp, 14.0, places=12)
         self.assertEqual(act_cp, act_cpr)
         self.assertAlmostEqual(val_cp, val_cpr, places=12)
         for k in tbl_cp:
@@ -3260,33 +3259,7 @@ class OsmiumAITests(unittest.TestCase):
         idx = g.ais[0].choose_card_to_discard(g, 0, tuple(g.players[0].hand))
         self.assertEqual(g.players[0].hand[idx].definition.slug, "adventure-race")
 
-        # 2. Avoid feeding a cheap high-value bomb into awake opponent with Photo Shoot tomorrow.
-        g_ps = _osmium_game(seed=1210)
-        g_ps.day = 3
-        g_ps._is_setup = True
-        g_ps.suitcase = [make_card("nap") for _ in range(4)]
-        g_ps.trunk = [make_card("azul") for _ in range(16)]
-        g_ps.players[0].energy = 4
-        g_ps.players[0].played_today = [make_card("tell-a-story")]
-        g_ps.players[0].hand = [
-            make_card("assorted-cutlery"),
-            make_card("waterski"),
-            make_card("zumba"),
-        ]
-        g_ps.players[1].energy = 5
-        g_ps.players[2].asleep = True
-        g_ps.players[3].asleep = True
-        idx_norm = g_ps.ais[0].choose_card_to_discard(g_ps, 0, tuple(g_ps.players[0].hand))
-        self.assertEqual(g_ps.players[0].hand[idx_norm].definition.slug, "waterski")
-        g_ps.players[1].tomorrow_cards = [make_card("photo-shoot")]
-        g_ps.players[2].asleep = False
-        g_ps.players[2].energy = 5
-        g_ps.players[2].hand = [make_card("nap") for _ in range(3)]
-        g_ps.players[2].tomorrow_cards = [make_card("photo-shoot")]
-        idx_ps = g_ps.ais[0].choose_card_to_discard(g_ps, 0, tuple(g_ps.players[0].hand))
-        self.assertNotEqual(g_ps.players[0].hand[idx_ps].definition.slug, "waterski")
-
-        # 3. Leftovers (3E) + played BCM (after High-End Red) places Ice Wine on top via Last Year's Shirt.
+        # 2. Leftovers (3E) + played BCM (after High-End Red) places Ice Wine on top via Last Year's Shirt.
         g_left = _osmium_game(seed=1211)
         g_left.day = 4
         g_left._is_setup = True

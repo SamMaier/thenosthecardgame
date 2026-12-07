@@ -362,9 +362,7 @@ def _suitcase_denial_value(
         opp_threat = 0.0
         for tc in next_opp.tomorrow_cards:
             t_title = _effective_card_title(tc)
-            if t_title == "Photo Shoot" and (c_tags & {"Social", "Relax"}) and c_cost <= 2:
-                opp_threat += 0.45
-            elif t_title == "Date's First Nos" and c_cost <= 1:
+            if t_title == "Date's First Nos" and c_cost <= 1:
                 opp_threat += 0.35
             elif t_title == "Epic Prank" and c_cost <= 7 and card.definition.base_fun >= 5:
                 opp_threat += 0.35
@@ -374,7 +372,7 @@ def _suitcase_denial_value(
                     c_tags & tc_prof.target_tags
                 ):
                     opp_threat += 0.25
-        if c_title in {"Euchre Awards Ceremony", "Butter Tarts"}:
+        if c_title == "Butter Tarts":
             opp_threat += 0.25
         bonus += min(opp_threat, 0.75)
 
@@ -610,7 +608,6 @@ _TERMINAL_AWAKE_OPP_TITLES: frozenset[str] = frozenset(
 )
 _RESERVE_FLAT_EXTRA: dict[str, float] = {
     "Wedding Anniversary": 2.1,
-    "Euchre Awards Ceremony": 1.8,
 }
 _RESERVE_EMPIRICAL_FLAT: dict[str, float] = {
     "Cheesy Phone Game": -0.85,
@@ -1254,7 +1251,7 @@ class _CarbonEvalAI:
             )
             bucket = prof.play_order_bucket
             if (
-                card.definition.title in {"Nos Book", "Colouring"}
+                card.definition.title == "Nos Book"
                 and not player.played_today
             ):
                 bucket = 6
@@ -1572,39 +1569,6 @@ class _CarbonEvalAI:
                     0.45 for sc in game.suitcase if sc.tags & options[i].tags
                 ),
             )
-        if last_played == "Colouring":
-            zero_tag = (
-                player.character.zero_fun_tag
-                if player.character is not None
-                else None
-            )
-            wanted_tags = _wanted_tags_for_player(player)
-            cond = game.daily_condition
-            char = player.character
-
-            def colouring_target_key(i: int) -> tuple[int, float, int]:
-                tags = options[i].tags
-                score = sum(wanted_tags.get(t, 0.0) for t in sorted(tags))
-                if cond is not None:
-                    if cond.fun_tag and cond.fun_tag in tags:
-                        score += cond.fun_delta * 1.5
-                    if cond.hot_day:
-                        if "Indoors" in tags:
-                            score += 1.0
-                        if "Outdoors" in tags:
-                            score -= 1.0
-                if char is not None:
-                    if char.fun_tag and char.fun_tag in tags:
-                        score += char.fun_delta * 1.5
-                    if char.energy_tag and char.energy_tag in tags:
-                        score -= char.energy_delta * 1.2
-                return (
-                    0 if (zero_tag and zero_tag in tags) else 1,
-                    score,
-                    len(tags),
-                )
-
-            return max(range(len(options)), key=colouring_target_key)
         if last_played == "Address the Food":
             wanted_tags = _wanted_tags_for_player(player)
             own_markers = _carbon_own_suitcase_markers(player)
@@ -3005,6 +2969,26 @@ def _get_carbon_sim_game_cls() -> type:
                 if self._fun_at_start_of_day is not None
                 else start_of_scoring
             )
+            for p_i, player in enumerate(players):
+                if player.tomorrow_cards:
+                    day_fun = player.fun - baseline[p_i]
+                    for t_card in player.tomorrow_cards:
+                        t_m = t_card.markers
+                        t_beh = (
+                            t_card.definition.behavior
+                            if (not t_m or "_copied_definition" not in t_m)
+                            else t_card.effective_behavior
+                        )
+                        if (
+                            type(t_beh).modify_tomorrow_day_fun
+                            is not CardBehavior.modify_tomorrow_day_fun
+                        ):
+                            new_day_fun = t_beh.modify_tomorrow_day_fun(
+                                self, player, t_card, day_fun
+                            )
+                            if new_day_fun != day_fun:
+                                player.fun += new_day_fun - day_fun
+                                day_fun = new_day_fun
             self._fun_scored_today = (
                 players[0].fun - baseline[0],
                 players[1].fun - baseline[1],
@@ -4145,16 +4129,6 @@ class CarbonAI(BerylliumBrain):
             known_dc = game.known_daily_conditions(player_index)
             if not known_dc or known_dc[0] is None:
                 return True
-        if any(
-            _effective_card_title(c) == "Photo Shoot"
-            for c in player.tomorrow_cards
-        ):
-            return True
-        if any(
-            _effective_card_title(c) == "Euchre Awards Ceremony"
-            for c in player.played_today
-        ):
-            return True
         for idx in playable_indices:
             if idx < len(player.hand) and player.hand[idx].title in _STOCHASTIC_PLAY_TITLES:
                 return True
@@ -4461,7 +4435,6 @@ class CarbonAI(BerylliumBrain):
                 and "Food" in (pc.definition.tags if not pc.markers else pc.tags)
                 and pc_title
                 in {
-                    "Rouladen",
                     "High-End Red",
                     "High-End White",
                     "Morning Coffee",
@@ -4525,20 +4498,6 @@ class CarbonAI(BerylliumBrain):
             ):
                 bucket = 6
                 desirability -= 8.0
-            elif title == "Colouring":
-                if not player.played_today:
-                    bucket = 6
-                    desirability -= 6.0
-                elif (
-                    player.character is not None
-                    and player.character.zero_fun_tag
-                    and all(
-                        player.character.zero_fun_tag in c.tags
-                        for c in player.played_today
-                    )
-                ):
-                    bucket = 6
-                    desirability -= 8.0
             elif title == "Nos Book":
                 if not player.played_today:
                     bucket = 6
@@ -5447,6 +5406,22 @@ class CarbonAI(BerylliumBrain):
                 has_loop2 = True
             if opponents_awake and eff_title in _TERMINAL_AWAKE_OPP_TITLES:
                 has_loop3 = True
+        if not needs_full_end_day:
+            for tc in player.tomorrow_cards:
+                tm = tc.markers
+                tc_beh = (
+                    tc.definition.behavior
+                    if (not tm or "_copied_definition" not in tm)
+                    else tc.effective_behavior
+                )
+                if (
+                    type(tc_beh).modify_tomorrow_day_fun
+                    is not CardBehavior.modify_tomorrow_day_fun
+                ):
+                    needs_full_end_day = True
+                    has_loop2 = True
+                    has_loop3 = opponents_awake
+                    break
         eval_sim = terminal_sim
         if needs_full_end_day:
             scoring = _carbon_copy_game(terminal_sim)
@@ -5517,7 +5492,6 @@ class CarbonAI(BerylliumBrain):
                         today_total_fun += 0.15
 
         if has_loop3:
-            opp_has_sweeper: bool | None = None
             played_len = len(played_today)
             hand_len = len(player.hand)
             for c in played_today:
@@ -5543,43 +5517,13 @@ class CarbonAI(BerylliumBrain):
                         if idx != player_index
                     ):
                         today_total_fun -= (
-                            3.6 if played_len <= 3 else 1.9
+                            4.5 if played_len <= 3 else 2.4
                         )
                 elif eff_title == "Puerto Rico":
-                    if opp_has_sweeper is None:
-                        opp_has_sweeper = any(
-                            any(
-                                _effective_card_title(tc) == "Photo Shoot"
-                                for tc in players[idx].tomorrow_cards
-                            )
-                            or any(
-                                _effective_card_title(oc)
-                                == "Euchre Awards Ceremony"
-                                for oc in players[idx].played_today
-                            )
-                            for idx in range(4)
-                            if idx != player_index and not players[idx].asleep
-                        )
-                    today_total_fun -= 1.25 + (0.6 if opp_has_sweeper else 0.0)
+                    today_total_fun -= 1.25
                 elif eff_title == "Scout Other Cottages":
-                    if opp_has_sweeper is None:
-                        opp_has_sweeper = any(
-                            any(
-                                _effective_card_title(tc) == "Photo Shoot"
-                                for tc in players[idx].tomorrow_cards
-                            )
-                            or any(
-                                _effective_card_title(oc)
-                                == "Euchre Awards Ceremony"
-                                for oc in players[idx].played_today
-                            )
-                            for idx in range(4)
-                            if idx != player_index and not players[idx].asleep
-                        )
                     # Discount simulated 4-of-4 Suitcase survival when opponents are still awake
-                    today_total_fun -= 0.40 * awake_opps + (
-                        0.75 if opp_has_sweeper else 0.0
-                    )
+                    today_total_fun -= 0.40 * awake_opps
                 elif eff_title == "San Juan":
                     t_idx = c.markers.get("target_player_index")
                     if (
@@ -5725,8 +5669,6 @@ class CarbonAI(BerylliumBrain):
         tom_energy_delta = 0
         tom_tag_bonuses: dict[str, float] = {}
         tom_all_tags = False
-        has_colouring = False
-        has_photo_shoot = False
         has_dates_first = False
         tom_pos_energy_sum = 0
 
@@ -5785,11 +5727,7 @@ class CarbonAI(BerylliumBrain):
             )
             if tc_beh.tomorrow_all_tags:
                 tom_all_tags = True
-            if t_title == "Colouring":
-                has_colouring = True
-            elif t_title == "Photo Shoot":
-                has_photo_shoot = True
-            elif t_title == "Date's First Nos":
+            if t_title == "Date's First Nos":
                 has_dates_first = True
 
         tom_energy_value = (
@@ -6181,42 +6119,6 @@ class CarbonAI(BerylliumBrain):
             )
 
         extra = 0.0
-        if has_colouring:
-            if (
-                player.character is not None
-                and player.character.zero_fun_tag is not None
-            ):
-                extra -= 18.0
-            else:
-                extra += 2.2
-                for hc in hand:
-                    hm = hc.markers
-                    h_prof = (
-                        prof_by_id.get(id(hc.definition))
-                        if (not hm or "_copied_definition" not in hm)
-                        else None
-                    )
-                    if h_prof is None:
-                        h_prof = _beryllium_build_profile(hc)
-                    if h_prof.is_multi_scaler or h_prof.is_before_scaler:
-                        extra += max(0.0, h_prof.signed_match_benefit * 2.2)
-                    elif hc.definition.title == "Newfangled Tres Fute":
-                        extra += 6.0
-                    elif hc.definition.title in {
-                        "Potato Pancakes",
-                        "Keeper",
-                        "Camp Crossroads Dessert",
-                    }:
-                        extra += 3.0
-
-        if has_photo_shoot:
-            cheap_held = 0
-            for hc in hand:
-                if (hc.definition.cost if not hc.markers else hc.effective_cost) <= 2:
-                    cheap_held += 1
-            extra += 1.8 + 0.65 * min(cheap_held, 3)
-            if any(hc.definition.title == "Paddleboat" for hc in hand):
-                extra += 3.5
 
         if has_dates_first:
             cheap_or_energy = 0
@@ -6255,15 +6157,14 @@ class CarbonAI(BerylliumBrain):
                             extra += 2.2 * rtw
                             break
                 elif h_title == "Paddleboat":
-                    has_pb_syn = has_photo_shoot
-                    if not has_pb_syn:
-                        for other in hand:
-                            if (
-                                other is not hc
-                                and other.definition.title in _ACQUIRER_TITLES
-                            ):
-                                has_pb_syn = True
-                                break
+                    has_pb_syn = False
+                    for other in hand:
+                        if (
+                            other is not hc
+                            and other.definition.title in _ACQUIRER_TITLES
+                        ):
+                            has_pb_syn = True
+                            break
                     if has_pb_syn:
                         extra += 2.5 * rtw
                 elif h_title == "Potato Pancakes":

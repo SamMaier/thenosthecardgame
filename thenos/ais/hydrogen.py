@@ -65,7 +65,6 @@ from thenos.ais.carbon import (
 from thenos.cards.base import CardBehavior, CardDefinition, CardInstance
 from thenos.cards.basic import (
     EpicPrankBehavior,
-    EuchreTournamentAwardsCeremonyBehavior,
     SettlersCitiesAndKnightsBehavior,
     SoloBehavior,
     cities_and_knights_condition_met,
@@ -84,7 +83,6 @@ from thenos.cards.energy_effects import (
 )
 from thenos.cards.events import (
     ChristmasNameDrawBehavior,
-    PhotoShootBehavior,
     SingSongBehavior,
 )
 from thenos.cards.exercise import ChuckAFrisbeeBehavior
@@ -110,7 +108,6 @@ from thenos.cards.new_cards import BohnanzaBehavior
 from thenos.cards.relax import (
     CheesyPhoneGameBehavior,
     ClassicBookBehavior,
-    ColouringBehavior,
     FancyCraftBehavior,
     TanningBehavior,
     WildlifeSpottingBehavior,
@@ -140,7 +137,6 @@ _HYDROGEN_COPY_FOOD_TITLES: frozenset[str] = (
 
 _EARLY_COPYABLE_FOOD_TITLES: frozenset[str] = frozenset(
     {
-        "Rouladen",
         "High-End Red",
         "High-End White",
         "Afternoon Coffee",
@@ -215,10 +211,8 @@ _PF_HAS_PLAYED_IS_TOM = 1 << 25
 _PF_HAS_NEW_AWAKE_OPP = 1 << 26
 _PF_HAS_CK_END_DAY = 1 << 27
 _PF_HAS_BUBLY = 1 << 28
-_PF_HAS_EUCHRE_AWARDS = 1 << 29
 _PF_HAS_GENERIC_CARD_PLAY = 1 << 30
 _PF_HAS_FUN_VAL = 1 << 31
-_PF_HAS_PHOTO_SHOOT = 1 << 32
 _PF_HAS_GENERIC_TOM_PLAY = 1 << 33
 _PF_HAS_BLIND_QP = 1 << 34
 
@@ -461,6 +455,7 @@ _COMM_PLAIN_EXTRA_SLUGS: frozenset[str] = frozenset(
         "chuck-a-frisbee",
         "cities-and-knights",
         "classic-book",
+        "colouring",
         "dates-first-nos",
         "decaf",
         "drop-a-ski",
@@ -469,6 +464,7 @@ _COMM_PLAIN_EXTRA_SLUGS: frozenset[str] = frozenset(
         "fit-to-print",
         "newfangled-tres-fute",
         "play-with-the-kids",
+        "rouladen",
         "sing-song",
         "solo",
         "trekking-through-history",
@@ -518,7 +514,6 @@ _TRUNK_CONSUMER_TITLES: frozenset[str] = frozenset(
 
 # Candidate ordering special title dispatch codes
 _OQ_NONE = 0
-_OQ_COLOURING = 1
 _OQ_NOS_BOOK = 2
 _OQ_EPIC_DUELS = 3
 _OQ_GROUP_DINNER = 4
@@ -547,7 +542,6 @@ _OQ_NOS_SHIRT = 26
 _OQ_LAST_YEARS_SHIRT = 27
 
 _OQ_BY_TITLE: dict[str, int] = {
-    "Colouring": _OQ_COLOURING,
     "Nos Book": _OQ_NOS_BOOK,
     "Epic Duels": _OQ_EPIC_DUELS,
     "Group Dinner": _OQ_GROUP_DINNER,
@@ -786,7 +780,6 @@ class _HydrogenDefnMeta:
     reserve_dyn1_code: int
     reserve_dyn2_code: int
     has_reserve_extra: bool
-    reserve_colouring_extra: float
     reserve_adv_race_sup: int
     istanbul_e_per: int
     is_copy_food: bool
@@ -1024,9 +1017,7 @@ def _build_defn_meta(
         played_flags |= _PF_ALL_TAGS | _PF_MAY_HAVE_TAG_MARKERS
     if has_on_card_play:
         played_flags |= _PF_HAS_CARD_PLAY
-        if bt is EuchreTournamentAwardsCeremonyBehavior:
-            played_flags |= _PF_HAS_EUCHRE_AWARDS
-        elif bt is not GainEnergyForNextTagBehavior:
+        if bt is not GainEnergyForNextTagBehavior:
             played_flags |= _PF_HAS_GENERIC_CARD_PLAY
     if has_on_acquire:
         played_flags |= _PF_HAS_ACQUIRE | _PF_HAS_SIG_MARKER
@@ -1111,11 +1102,12 @@ def _build_defn_meta(
     if tomorrow_all_tags:
         tom_flags |= _PF_ALL_TAGS | _PF_MAY_HAVE_TAG_MARKERS
     if has_on_tom_card_play:
-        tom_flags |= _PF_HAS_TOM_PLAY
-        if bt is PhotoShootBehavior:
-            tom_flags |= _PF_HAS_PHOTO_SHOOT
-        else:
-            tom_flags |= _PF_HAS_GENERIC_TOM_PLAY
+        tom_flags |= _PF_HAS_TOM_PLAY | _PF_HAS_GENERIC_TOM_PLAY
+    if (
+        bt.modify_tomorrow_day_fun
+        is not CardBehavior.modify_tomorrow_day_fun
+    ):
+        tom_flags |= _PF_HAS_END_DAY | _PF_HAS_COMPLEX_END_DAY
     if has_tom_cost_mod:
         tom_flags |= _PF_HAS_TOM_COST_MOD
     tmf_kind, tmf_mask, tmf_param = _compile_tom_mod_fun(beh, has_tom_fun_mod)
@@ -1186,15 +1178,6 @@ def _build_defn_meta(
             hand_deltas.append((t, d_hd))
     for t in tags:
         hand_deltas.append((t, 0.15))
-
-    if prof.is_multi_scaler or prof.is_before_scaler:
-        col_extra = max(0.0, prof.signed_match_benefit * 2.2)
-    elif title == "Newfangled Tres Fute":
-        col_extra = 6.0
-    elif title in {"Potato Pancakes", "Keeper", "Camp Crossroads Dessert"}:
-        col_extra = 3.0
-    else:
-        col_extra = 0.0
 
     if title in {"Shady Spot", "Istanbul"}:
         adv_sup = 4
@@ -1695,7 +1678,6 @@ def _build_defn_meta(
         reserve_dyn1_code=d1_code,
         reserve_dyn2_code=d2_code,
         has_reserve_extra=has_r_extra,
-        reserve_colouring_extra=col_extra,
         reserve_adv_race_sup=adv_sup,
         istanbul_e_per=ist_e_per,
         is_copy_food=(title in _HYDROGEN_COPY_FOOD_TITLES),
@@ -1733,7 +1715,13 @@ def _build_defn_meta(
             "beach-volleyball",
             "carcassonne",
         ),
-        is_adj_prev_hand=defn.slug in ("beach-conversation", "swimming", "carcassonne"),
+        is_adj_prev_hand=defn.slug
+        in (
+            "beach-conversation",
+            "swimming",
+            "carcassonne",
+            "euchre-awards-ceremony",
+        ),
         fun_val_kind=fv_kind,
         own_cost_mod_kind=ocm_kind,
         q_const_eligible=q_const_ok,
@@ -4789,15 +4777,6 @@ def _evaluate_istanbul_discards_fast(
             paddleboat_played += _prior_card_mult(pos, pc)
 
     post_draws = 0
-    s_tags = source_card.tags
-    if s_tags & {"Food", "Board Game"}:
-        for pc in orig_played[:-1]:
-            if _effective_card_title(pc) == "Euchre Awards Ceremony":
-                post_draws += 1
-    if s_tags & {"Social", "Relax"}:
-        for tc in player.tomorrow_cards:
-            if _effective_card_title(tc) == "Photo Shoot":
-                post_draws += 1
 
     neutral_pair = [
         CardInstance(-951, _NEUTRAL_DRAFT_DEFNS[0]),
@@ -5687,11 +5666,7 @@ def _fast_morning_denial_value(
     next_opp = game.players[(player_index + 1) & 3]
     tom_cards = next_opp.tomorrow_cards
     if not tom_cards:
-        return (
-            0.25
-            if c_title in {"Euchre Awards Ceremony", "Butter Tarts"}
-            else 0.0
-        )
+        return 0.25 if c_title == "Butter Tarts" else 0.0
     c_tags = card.definition.tags if not cm else card.tags
     c_cost = (
         (meta.cost if meta is not None else card.definition.cost)
@@ -5708,13 +5683,7 @@ def _fast_morning_denial_value(
         if t_meta is not None and t_meta.defn is not t_defn:
             t_meta = None
         t_title = t_defn.title if t_uncopied else _effective_card_title(tc)
-        if (
-            t_title == "Photo Shoot"
-            and ("Social" in c_tags or "Relax" in c_tags)
-            and c_cost <= 2
-        ):
-            opp_threat += 0.45
-        elif t_title == "Date's First Nos" and c_cost <= 1:
+        if t_title == "Date's First Nos" and c_cost <= 1:
             opp_threat += 0.35
         elif (
             t_title == "Epic Prank"
@@ -5732,7 +5701,7 @@ def _fast_morning_denial_value(
                 c_tags & tc_prof.target_tags
             ):
                 opp_threat += 0.25
-    if c_title in {"Euchre Awards Ceremony", "Butter Tarts"}:
+    if c_title == "Butter Tarts":
         opp_threat += 0.25
     return opp_threat if opp_threat < 0.75 else 0.75
 
@@ -6991,7 +6960,7 @@ class _HydrogenEvalAI(_CarbonEvalAI):
             if player.played_today
             else ""
         )
-        if last_played in {"Christmas Name Draw", "Colouring"}:
+        if last_played == "Christmas Name Draw":
             return super().choose_card_target(game, player_index, options)
         if last_played == "Address the Food":
             wanted_tags = _wanted_tags_for_player_fast(player)
@@ -7263,15 +7232,12 @@ def _compute_granted_tag_mask(
         if p_meta.after_all_tags:
             return (_ALL_TAGS_BITMASK, True)
         if p_meta.has_granted_after_tags:
-            if type(p_meta.beh) is ColouringBehavior:
-                grant_mask |= _MASK_RELAX
-            else:
-                granted = p_meta.beh.granted_after_tags(player, pc)
-                if granted:
-                    gm, ok = _tags_to_mask(granted)
-                    if not ok:
-                        return (0, False)
-                    grant_mask |= gm
+            granted = p_meta.beh.granted_after_tags(player, pc)
+            if granted:
+                gm, ok = _tags_to_mask(granted)
+                if not ok:
+                    return (0, False)
+                grant_mask |= gm
     return (grant_mask, True)
 
 
@@ -7485,22 +7451,13 @@ def _get_hydrogen_sim_game_cls() -> type:
                 if p_meta.after_all_tags:
                     seen_after_all = True
                 if p_meta.has_granted_after_tags:
-                    if type(p_meta.beh) is ColouringBehavior:
-                        if extra_set is not None:
-                            extra_set.add("Relax")
-                        elif extra_mask == 0:
-                            extra_mask = _MASK_RELAX
-                            extra_fs = _RELAX_EXTRA_TAGS
-                        elif not (extra_mask & _MASK_RELAX):
-                            extra_set = set(extra_fs) | {"Relax"}
-                    else:
-                        granted = p_meta.beh.granted_after_tags(
-                            player, played_card
-                        )
-                        if granted:
-                            if extra_set is None:
-                                extra_set = set(extra_fs)
-                            extra_set.update(granted)
+                    granted = p_meta.beh.granted_after_tags(
+                        player, played_card
+                    )
+                    if granted:
+                        if extra_set is None:
+                            extra_set = set(extra_fs)
+                        extra_set.update(granted)
 
         def pick_from_suitcase(self, player_index: int) -> CardInstance:
             if self._suitcase_shared:
@@ -7956,25 +7913,6 @@ def _get_hydrogen_sim_game_cls() -> type:
                 if self._played_items_shared:
                     self._unshare_played_items()
                 played_now = player.played_today
-                card_is_last = bool(played_now) and played_now[-1] is card
-                cm_c = card.markers
-                if (
-                    not (pf & _PF_ALL_TAGS)
-                    and self._all_canonical_defs
-                    and not (
-                        cm_c
-                        and (
-                            ("_all_tags" in cm_c and cm_c["_all_tags"])
-                            or ("_extra_tags" in cm_c and cm_c["_extra_tags"])
-                        )
-                    )
-                ):
-                    card_has_euchre_tag: bool | None = bool(
-                        _HYDROGEN_META_BY_SLUG[card.definition.slug].tag_mask
-                        & (_MASK_FOOD | _MASK_BOARD_GAME)
-                    )
-                else:
-                    card_has_euchre_tag = None
                 for source in tuple(played_now):
                     sm = source.markers
                     s_beh = (
@@ -7982,18 +7920,6 @@ def _get_hydrogen_sim_game_cls() -> type:
                         if (not sm or "_copied_definition" not in sm)
                         else source.effective_behavior
                     )
-                    if type(s_beh) is EuchreTournamentAwardsCeremonyBehavior:
-                        if source is card or card_has_euchre_tag is False:
-                            continue
-                        if (
-                            card_has_euchre_tag is True
-                            and card_is_last
-                            and player.played_today
-                            and player.played_today[-1] is card
-                            and source in player.played_today
-                        ):
-                            self.pick_from_suitcase(player_index)
-                            continue
                     if type(s_beh).on_card_play is not CardBehavior.on_card_play:
                         s_beh.on_card_play(self, player, source, card)
             cm = card.markers
@@ -13009,7 +12935,6 @@ class HydrogenAI(CarbonAI):
                 "Classic Book",
                 "Water Trampoline",
                 "Fancy Floatie",
-                "Photo Shoot",
             }:
                 if ct in {
                     "Sweet Lawn Chair",
@@ -13039,7 +12964,6 @@ class HydrogenAI(CarbonAI):
                     "Outdoor Movie",
                     "Water Trampoline",
                     "Fancy Floatie",
-                    "Photo Shoot",
                 }:
                     has_relax_payoff_now = True
                     break
@@ -13111,17 +13035,7 @@ class HydrogenAI(CarbonAI):
 
             oq = meta.order_qcode
             if oq:
-                if oq == _OQ_COLOURING:
-                    if len(hand) <= 1:
-                        bucket = 4
-                    elif has_relax_after_scaler_hand and not has_relax_payoff_now:
-                        bucket = 3
-                        desirability += 1.5
-                    else:
-                        bucket = 2
-                        if has_relax_payoff_now:
-                            desirability += 2.5
-                elif oq == _OQ_NOS_BOOK:
+                if oq == _OQ_NOS_BOOK:
                     if not played_today:
                         bucket = 6
                         desirability -= 6.0
@@ -14319,6 +14233,22 @@ class HydrogenAI(CarbonAI):
                     has_loop2 = True
                 if opponents_awake and eff_title in _TERMINAL_AWAKE_OPP_TITLES:
                     has_loop3 = True
+            if not needs_full_end_day:
+                for tc in player.tomorrow_cards:
+                    tm = tc.markers
+                    tc_beh = (
+                        tc.definition.behavior
+                        if (not tm or "_copied_definition" not in tm)
+                        else tc.effective_behavior
+                    )
+                    if (
+                        type(tc_beh).modify_tomorrow_day_fun
+                        is not CardBehavior.modify_tomorrow_day_fun
+                    ):
+                        needs_full_end_day = True
+                        has_loop2 = True
+                        has_loop3 = opponents_awake
+                        break
 
         eval_sim = terminal_sim
         if needs_full_end_day:
@@ -14390,7 +14320,6 @@ class HydrogenAI(CarbonAI):
                         today_total_fun += 0.15
 
         if has_loop3:
-            opp_has_sweeper: bool | None = None
             played_len = len(played_today)
             hand_len = len(player.hand)
             for c in played_today:
@@ -14416,42 +14345,12 @@ class HydrogenAI(CarbonAI):
                         if idx != player_index
                     ):
                         today_total_fun -= (
-                            3.6 if played_len <= 3 else 1.9
+                            4.5 if played_len <= 3 else 2.4
                         )
                 elif eff_title == "Puerto Rico":
-                    if opp_has_sweeper is None:
-                        opp_has_sweeper = any(
-                            any(
-                                _effective_card_title(tc) == "Photo Shoot"
-                                for tc in players[idx].tomorrow_cards
-                            )
-                            or any(
-                                _effective_card_title(oc)
-                                == "Euchre Awards Ceremony"
-                                for oc in players[idx].played_today
-                            )
-                            for idx in range(4)
-                            if idx != player_index and not players[idx].asleep
-                        )
-                    today_total_fun -= 1.25 + (0.6 if opp_has_sweeper else 0.0)
+                    today_total_fun -= 1.25
                 elif eff_title == "Scout Other Cottages":
-                    if opp_has_sweeper is None:
-                        opp_has_sweeper = any(
-                            any(
-                                _effective_card_title(tc) == "Photo Shoot"
-                                for tc in players[idx].tomorrow_cards
-                            )
-                            or any(
-                                _effective_card_title(oc)
-                                == "Euchre Awards Ceremony"
-                                for oc in players[idx].played_today
-                            )
-                            for idx in range(4)
-                            if idx != player_index and not players[idx].asleep
-                        )
-                    today_total_fun -= 0.40 * awake_opps + (
-                        0.75 if opp_has_sweeper else 0.0
-                    )
+                    today_total_fun -= 0.40 * awake_opps
                 elif eff_title == "San Juan":
                     t_idx = c.markers.get("target_player_index")
                     if (
@@ -14673,8 +14572,6 @@ class HydrogenAI(CarbonAI):
         tom_energy_delta = 0
         tom_tag_bonuses: dict[str, float] | None = None
         tom_all_tags = False
-        has_colouring = False
-        has_photo_shoot = False
         has_dates_first = False
         tom_pos_energy_sum = 0
 
@@ -14736,11 +14633,7 @@ class HydrogenAI(CarbonAI):
                             )
                     if t_meta.tomorrow_all_tags:
                         tom_all_tags = True
-                    if t_title == "Colouring":
-                        has_colouring = True
-                    elif t_title == "Photo Shoot":
-                        has_photo_shoot = True
-                    elif t_title == "Date's First Nos":
+                    if t_title == "Date's First Nos":
                         has_dates_first = True
                 else:
                     t_prof = _beryllium_build_profile(tc)
@@ -14798,11 +14691,7 @@ class HydrogenAI(CarbonAI):
                     )
                     if tc_beh.tomorrow_all_tags:
                         tom_all_tags = True
-                    if t_title == "Colouring":
-                        has_colouring = True
-                    elif t_title == "Photo Shoot":
-                        has_photo_shoot = True
-                    elif t_title == "Date's First Nos":
+                    if t_title == "Date's First Nos":
                         has_dates_first = True
 
         tom_energy_value = (
@@ -14813,10 +14702,6 @@ class HydrogenAI(CarbonAI):
 
         if not hand:
             res_val = tom_fun + tom_energy_value
-            if has_colouring:
-                res_val += -18.0 if zero_tag else 2.2
-            if has_photo_shoot:
-                res_val += 1.8
             if has_dates_first and not zero_tag:
                 res_val += -1.15
             if cache_key is not None:
@@ -15209,24 +15094,6 @@ class HydrogenAI(CarbonAI):
             val = tom_fun + tom_energy_value + rtw * held_value
 
             extra = 0.0
-            if has_colouring:
-                if zero_tag:
-                    extra -= 18.0
-                else:
-                    extra += 2.2
-                    for hm in h_metas:
-                        ce = hm.reserve_colouring_extra
-                        if ce != 0.0:
-                            extra += ce
-
-            if has_photo_shoot:
-                cheap_held = 0
-                for hm in h_metas:
-                    if hm.cost <= 2:
-                        cheap_held += 1
-                extra += 1.8 + 0.65 * (cheap_held if cheap_held < 3 else 3)
-                if pb_cnt > 0:
-                    extra += 3.5
 
             if has_dates_first and not zero_tag:
                 cheap_or_energy = 0
@@ -15251,12 +15118,8 @@ class HydrogenAI(CarbonAI):
                                 extra += 2.2 * rtw
                         elif d1 == _RD1_PADDLEBOAT:
                             if (
-                                has_photo_shoot
-                                or (
-                                    acquirer_cnt - (1 if hm.is_acquirer else 0)
-                                )
-                                > 0
-                            ):
+                                acquirer_cnt - (1 if hm.is_acquirer else 0)
+                            ) > 0:
                                 extra += 2.5 * rtw
                         elif d1 == _RD1_POTATO_PANCAKES:
                             rc = relax_cnt_total - (
@@ -15699,39 +15562,6 @@ class HydrogenAI(CarbonAI):
         val = tom_fun + tom_energy_value + rtw * held_value
 
         extra = 0.0
-        if has_colouring:
-            if zero_tag:
-                extra -= 18.0
-            else:
-                extra += 2.2
-                for hc in hand:
-                    hm = hc.markers
-                    h_prof = (
-                        prof_by_id.get(id(hc.definition))
-                        if (not hm or "_copied_definition" not in hm)
-                        else None
-                    )
-                    if h_prof is None:
-                        h_prof = _beryllium_build_profile(hc)
-                    if h_prof.is_multi_scaler or h_prof.is_before_scaler:
-                        extra += max(0.0, h_prof.signed_match_benefit * 2.2)
-                    elif hc.definition.title == "Newfangled Tres Fute":
-                        extra += 6.0
-                    elif hc.definition.title in {
-                        "Potato Pancakes",
-                        "Keeper",
-                        "Camp Crossroads Dessert",
-                    }:
-                        extra += 3.0
-
-        if has_photo_shoot:
-            cheap_held = 0
-            for hc in hand:
-                if (hc.definition.cost if not hc.markers else hc.effective_cost) <= 2:
-                    cheap_held += 1
-            extra += 1.8 + 0.65 * min(cheap_held, 3)
-            if any(hc.definition.title == "Paddleboat" for hc in hand):
-                extra += 3.5
 
         if has_dates_first and not zero_tag:
             cheap_or_energy = 0
@@ -15770,15 +15600,14 @@ class HydrogenAI(CarbonAI):
                             extra += 2.2 * rtw
                             break
                 elif h_title == "Paddleboat":
-                    has_pb_syn = has_photo_shoot
-                    if not has_pb_syn:
-                        for other in hand:
-                            if (
-                                other is not hc
-                                and other.definition.title in _ACQUIRER_TITLES
-                            ):
-                                has_pb_syn = True
-                                break
+                    has_pb_syn = False
+                    for other in hand:
+                        if (
+                            other is not hc
+                            and other.definition.title in _ACQUIRER_TITLES
+                        ):
+                            has_pb_syn = True
+                            break
                     if has_pb_syn:
                         extra += 2.5 * rtw
                 elif h_title == "Potato Pancakes":

@@ -30,16 +30,18 @@ class ShadySpotTests(unittest.TestCase):
         player.energy = 20
         game.suitcase = [make_card("nap") for _ in range(4)]
         game.trunk = [make_card("nap") for _ in range(4)]
+        rouladen = make_card("rouladen")
+        rouladen.is_tomorrow = True
+        player.tomorrow_cards.append(rouladen)
         player.hand.extend(
             [
                 make_card("sunscreen"),
-                make_card("rouladen"),
                 make_card("shady-spot"),
                 make_card("beaver-burgers"),
                 make_card("medical-advice"),
             ]
         )
-        for _ in range(5):
+        for _ in range(4):
             game.play_card(0, 0)
 
         chalk = make_card("chalk-art")

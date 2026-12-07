@@ -20,13 +20,11 @@ from thenos.ais.hydrogen import (
     _MASK_BOARD_GAME,
     _NEUTRAL_DRAFT_DEFNS,
     _PF_HAS_BLIND_QP,
-    _PF_HAS_EUCHRE_AWARDS,
     _PF_HAS_FUN_MOD,
     _PF_HAS_GENERIC_CARD_PLAY,
     _PF_HAS_GENERIC_TOM_PLAY,
     _PF_HAS_LOOP2,
     _PF_HAS_NONADD_FUN_MOD,
-    _PF_HAS_PHOTO_SHOOT,
     _PF_HAS_SIG_MARKER,
     _PF_HAS_TOM_FUN_MOD,
     _TAG_BIT,
@@ -59,6 +57,7 @@ from thenos.ais.osmium import (
     _STOCHASTIC_PLAY_TITLES,
     _TRUNK_PEEK_TITLES,
     _TRUNK_REORDER_TITLES,
+    _build_asleep_next_tomorrow,
     _build_w_arr_only,
     _build_wanted_and_ctx,
     _carbon_own_suitcase_markers,
@@ -229,7 +228,6 @@ _IRIDIUM_SUITCASE_OR_TRUNK_TITLES: frozenset[str] = frozenset(
         "Bougie Coffee Machine",
         "Chuck a Frisbee",
         "Dominion",
-        "Euchre Awards Ceremony",
         "Euchre Tournament",
         "Fancy Floatie",
         "Fishing Boat",
@@ -238,7 +236,6 @@ _IRIDIUM_SUITCASE_OR_TRUNK_TITLES: frozenset[str] = frozenset(
         "Long Distance Visitors",
         "Make Plans",
         "Nos Book",
-        "Play With the Kids",
         "Poker",
         "Puerto Rico",
         "Quacks",
@@ -257,7 +254,6 @@ _IRIDIUM_WORLD_TOUCH_TITLES: frozenset[str] = frozenset(
         "Bougie Coffee Machine",
         "Cities and Knights",
         "Dominion",
-        "Euchre Awards Ceremony",
         "Euchre Tournament",
         "Fancy Floatie",
         "Fishing Boat",
@@ -267,7 +263,6 @@ _IRIDIUM_WORLD_TOUCH_TITLES: frozenset[str] = frozenset(
         "Long Distance Visitors",
         "Make Plans",
         "Medical Advice",
-        "Photo Shoot",
         "Poker",
         "Puerto Rico",
         "Quacks",
@@ -295,7 +290,6 @@ _IRIDIUM_INFO_EARLY_TITLES: frozenset[str] = frozenset(
         "Long Distance Visitors",
         "Make Plans",
         "Nos Book",
-        "Play With the Kids",
         "Poker",
         "Quacks",
         "Read the Radar",
@@ -310,7 +304,9 @@ _IRIDIUM_LATE_REACTIVE_TITLES: frozenset[str] = frozenset(
         "7 Wonders",
         "Epic Prank",
         "Fit to Print",
+        "Play With the Kids",
         "Puerto Rico",
+        "Rouladen",
         "Solo",
     }
 )
@@ -385,8 +381,6 @@ def _rebuild_iridium_specs() -> None:
             pb |= 1 << 55
         if title in _RELAX_PAYOFF_TITLES:
             pb |= 1 << 60
-        if "Relax" not in tags and title != "Colouring":
-            pb |= 1 << 65
         if "Exercise" in tags and title != "Schwank":
             pb |= 1 << 70
         if (
@@ -398,9 +392,7 @@ def _rebuild_iridium_specs() -> None:
             pb |= 1 << 75
 
         bf_flags = 0
-        if title == "Colouring":
-            bf_flags |= 1 << 0
-        elif title == "Paddleboat":
+        if title == "Paddleboat":
             bf_flags |= 1 << 1
         elif title == "Leftovers":
             bf_flags |= 1 << 2
@@ -626,7 +618,6 @@ def _ensure_iridium_caches() -> None:
         "treat-store-run": 1.0,
         "scrabble": 1.5,
         "play-with-the-kids": 1.0,
-        "euchre-awards-ceremony": 1.5,
     }
     _IRIDIUM_ACQUIRER_GAIN_BY_SLUG.clear()
     _IRIDIUM_ACQUIRER_GAIN_BY_SLUG.update(acquirer_gains)
@@ -740,9 +731,6 @@ def _extract_iridium_features(
             tom_tag_bonuses[chosen_t] = tom_tag_bonuses.get(chosen_t, 0.0) + 1.2
 
     all_cards_zeroed = bool(tom_all_tags and zero_tag)
-    tom_has_relax_bonus = (
-        tom_tag_bonuses.get("Relax", 0.0) > 0.0 and not all_cards_zeroed
-    )
     if tom_e:
         feats.append((7, float(tom_e)))
         if tom_e > 2:
@@ -778,7 +766,6 @@ def _extract_iridium_features(
     scaler_power = 0.0
     scaler_cnt = 0
 
-    has_colouring = False
     has_ade = False
     has_paddleboat = False
     acquirer_cnt = 0
@@ -799,8 +786,6 @@ def _extract_iridium_features(
     empty_hand_cnt = 0
     wrestle_pwtk_cnt = 0
     epic_duels_cnt = 0
-    relax_payoff_cnt = 0
-    non_relax_cnt = 0
     has_work_call = False
     max_non_wc_bf = 0.0
     has_fancy_craft = False
@@ -906,11 +891,7 @@ def _extract_iridium_features(
                 if tb != 0.0:
                     tag_tom_match[ti] += tb
 
-        if "Relax" not in ctags and title != "Colouring":
-            non_relax_cnt += 1
-        if title == "Colouring":
-            has_colouring = True
-        elif title == "After Dinner Entertainment":
+        if title == "After Dinner Entertainment":
             has_ade = True
         elif title == "Paddleboat":
             has_paddleboat = True
@@ -970,8 +951,6 @@ def _extract_iridium_features(
         ):
             fodder_cnt += 1
 
-        if title in _RELAX_PAYOFF_TITLES:
-            relax_payoff_cnt += 1
         if meta.is_acquirer or hc.definition.slug in _IRIDIUM_ACQUIRER_GAIN_BY_SLUG:
             acquirer_cnt += 1
         if title in _HYDROGEN_COPY_FOOD_TITLES:
@@ -1095,24 +1074,13 @@ def _extract_iridium_features(
     if max_tag_cnt:
         feats.append((44, float(max_tag_cnt)))
 
-    if has_colouring and (relax_payoff_cnt > 0 or tom_photo > 0.0 or tom_has_relax_bonus):
-        relax_syn = (
-            float(relax_payoff_cnt)
-            + tom_photo
-            + (1.0 if (tom_has_relax_bonus and tom_photo == 0.0) else 0.0)
-        )
-        relax_cap = relax_syn if relax_syn < 3.0 else 3.0
-        static_adj += 1.9 * relax_cap
-        feats.append((77, relax_cap))
-    if has_colouring and non_relax_cnt > 0:
-        feats.append((78, float(min(non_relax_cnt, 4))))
     if has_ade and tag_cnts[_EX_TAG_IDX] > 0 and max_ade_ex_fun >= 4:
         ex_g = float(max_ade_ex_fun - 2)
         ex_cap = ex_g if ex_g < 8.0 else 8.0
         static_adj += 0.35 * ex_cap
         feats.append((79, ex_cap))
-    if has_paddleboat and (acquirer_cnt + tom_photo) > 0:
-        feats.append((80, min(float(acquirer_cnt) + tom_photo, 3.0)))
+    if has_paddleboat and acquirer_cnt > 0:
+        feats.append((80, min(float(acquirer_cnt), 3.0)))
     if has_leftovers and copy_food_cnt > 0:
         feats.append((81, float(min(copy_food_cnt, 2))))
     if has_cutlery and trunk_setter_cnt > 0:
@@ -1199,7 +1167,6 @@ def _iridium_reserve_score_plain_specs(
     tom_photo = 0.0
     tom_dates = 0.0
     tom_epic_prank = 0.0
-    tom_has_relax_bonus = False
     has_tom_bonuses = False
     tom_tag_arr: list[float] | None = None
 
@@ -1260,7 +1227,6 @@ def _iridium_reserve_score_plain_specs(
             val += w[16] * tom_pos_smb
         if tom_neg_smb:
             val += w[17] * tom_neg_smb
-        tom_has_relax_bonus = tom_tag_arr is not None and tom_tag_arr[_REL_TAG_IDX] > 0.0
 
     eff_h_len = len(sorted_specs)
     acc_a = 0
@@ -1450,31 +1416,17 @@ def _iridium_reserve_score_plain_specs(
         empty_hand_cnt = (combo_hi >> 20) & 0x1F
         wrestle_pwtk_cnt = (combo_hi >> 25) & 0x1F
         epic_duels_cnt = (combo_hi >> 30) & 0x1F
-        relax_payoff_cnt = (combo_hi >> 35) & 0x1F
-        non_relax_cnt = (combo_hi >> 40) & 0x1F
         ex_non_schwank_cnt = (combo_hi >> 45) & 0x1F
         fodder_cnt = (combo_hi >> 50) & 0x1F
 
-        if (b_flags & 1) and (
-            relax_payoff_cnt > 0 or tom_photo > 0.0 or tom_has_relax_bonus
-        ):
-            relax_syn = (
-                float(relax_payoff_cnt)
-                + tom_photo
-                + (1.0 if (tom_has_relax_bonus and tom_photo == 0.0) else 0.0)
-            )
-            relax_cap = relax_syn if relax_syn < 3.0 else 3.0
-            val += (1.9 + w[77]) * relax_cap
-        if (b_flags & 1) and non_relax_cnt > 0:
-            val += w[78] * float(non_relax_cnt if non_relax_cnt < 4 else 4)
         if b_flags & 64:
             ex_tag_cnt = (acc_a >> (6 * _EX_TAG_IDX)) & 0x3F
             if ex_tag_cnt > 0 and max_ade_ex_fun >= 4:
                 ex_g = float(max_ade_ex_fun - 2)
                 ex_cap = ex_g if ex_g < 8.0 else 8.0
                 val += (0.35 + w[79]) * ex_cap
-        if (b_flags & 2) and (acquirer_cnt + tom_photo) > 0:
-            acq_p = float(acquirer_cnt) + tom_photo
+        if (b_flags & 2) and acquirer_cnt > 0:
+            acq_p = float(acquirer_cnt)
             val += w[80] * (acq_p if acq_p < 3.0 else 3.0)
         if (b_flags & 4) and copy_food_cnt > 0:
             val += w[81] * float(copy_food_cnt if copy_food_cnt < 2 else 2)
@@ -1999,31 +1951,9 @@ class IridiumAI(OsmiumAI):
                 self._prepare_observable_game(game, player_index)
             )
             sim_p = sim.players[player_index]
-            today_fun = game.fun_scored_today(live_player)
-            next_tom: list[CardInstance] = []
-            for c in live_player.played_today:
-                eff_t = _effective_card_title(c)
-                if eff_t == "Chuck a Frisbee" or (
-                    eff_t == "Nos Shirt" and today_fun > 7
-                ):
-                    sim_p.hand.append(CardInstance(c.instance_id, c.definition))
-                    continue
-                if not c.effective_behavior.has_tomorrow_action:
-                    continue
-                if eff_t == "Date's First Nos" and today_fun < 2:
-                    continue
-                if eff_t == "Epic Prank":
-                    t_idx = (
-                        c.markers.get("target_player_index")
-                        if c.markers
-                        else None
-                    )
-                    if (
-                        isinstance(t_idx, int)
-                        and today_fun < game.fun_scored_today(game.players[t_idx])
-                    ):
-                        continue
-                next_tom.append(_clone_card(c))
+            next_tom = _build_asleep_next_tomorrow(
+                game, player_index, live_player, sim_p
+            )
             days_left_eod = DAY_COUNT - game.day
             if getattr(sim, "_all_canonical_defs", False) and any(
                 c.definition.slug not in _OSMIUM_SPEC_BY_SLUG
@@ -2844,8 +2774,6 @@ class IridiumAI(OsmiumAI):
                                 & (
                                     _PF_HAS_END_DAY
                                     | _PF_HAS_AWAKE_OPP_TERM
-                                    | _PF_HAS_EUCHRE_AWARDS
-                                    | _PF_HAS_PHOTO_SHOOT
                                     | _PF_HAS_GENERIC_CARD_PLAY
                                     | _PF_HAS_GENERIC_TOM_PLAY
                                     | _PF_HAS_BLIND_QP
@@ -3102,8 +3030,8 @@ class IridiumAI(OsmiumAI):
                         t_v += 5.5
                     elif ct == "Date's First Nos":
                         t_v += 6.0
-                    elif ct == "Colouring":
-                        t_v += 4.5
+                    elif ct == "Rouladen":
+                        t_v += 3.5
                     elif prof.signed_match_benefit != 0.0:
                         t_v += prof.signed_match_benefit * 1.4
                     if t_v > 0.0:
@@ -3118,7 +3046,7 @@ class IridiumAI(OsmiumAI):
                             aura += max(0.0, prof.signed_match_benefit * 1.5)
                     elif prof.is_global_after_scaler:
                         aura += max(0.0, prof.signed_match_benefit * 1.8)
-                    elif ct in {"Christmas Name Draw", "Colouring"}:
+                    elif ct == "Christmas Name Draw":
                         aura += 2.5
                     elif ct == "Paddleboat" and has_acquirer:
                         aura += 3.0

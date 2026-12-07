@@ -28,20 +28,22 @@ class SettlersCitiesAndKnightsTests(unittest.TestCase):
         game.ais[0] = FirstPickAI(game.rng)
         player = game.players[0]
         player.energy = 15
-        # Colouring grants Relax to cards played after it:
+        # 3 Board Games + 2 Relax cards:
         # - cities-and-knights (Board Game)
         # - fit-to-print (Board Game, Indoors)
-        # - colouring (Relax)
-        # - tres-fute (Board Game + granted Relax -> counts as both!)
+        # - tres-fute (Board Game)
+        # - biography (Relax)
+        # - nap (Relax)
         player.hand.extend(
             [
                 make_card("cities-and-knights"),
                 make_card("fit-to-print"),
-                make_card("colouring"),
                 make_card("tres-fute"),
+                make_card("biography"),
+                make_card("nap"),
             ]
         )
-        for _ in range(4):
+        for _ in range(5):
             game.play_card(0, 0)
 
         pick1 = make_card("biography")

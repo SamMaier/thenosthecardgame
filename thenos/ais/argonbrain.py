@@ -514,6 +514,10 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
     has_tomorrow_fun = (
         b_type.modify_tomorrow_fun is not CardBehavior.modify_tomorrow_fun
     )
+    has_tomorrow_day_fun = (
+        b_type.modify_tomorrow_day_fun
+        is not CardBehavior.modify_tomorrow_day_fun
+    )
     has_tomorrow_cost = (
         b_type.modify_tomorrow_energy_cost
         is not CardBehavior.modify_tomorrow_energy_cost
@@ -534,6 +538,7 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
         has_tomorrow_start
         or has_tomorrow_play
         or has_tomorrow_fun
+        or has_tomorrow_day_fun
         or has_tomorrow_cost
         or has_extra_pick
         or has_tomorrow_action
@@ -556,7 +561,6 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
         or "PotatoPancakes" in cls_name
         or "FancyFloatie" in cls_name
         or "ClassicBook" in cls_name
-        or "Colouring" in cls_name
     ):
         target_tags.add("Relax")
     elif "FancyCraft" in cls_name:
@@ -586,7 +590,11 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
         or "BougieCoffeeMachine" in cls_name
     ):
         target_tags.add("Food")
-    elif "Carcassonne" in cls_name or "SevenWonders" in cls_name:
+    elif (
+        "Carcassonne" in cls_name
+        or "SevenWonders" in cls_name
+        or "EuchreTournamentAwardsCeremony" in cls_name
+    ):
         target_tags.add("Board Game")
 
     fun_bonus = int(getattr(b, "bonus", 0) or getattr(b, "fun_bonus", 0) or 0)
@@ -600,6 +608,8 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
     elif "HalfEnergyForNextTag" in cls_name or "SetEnergyForNextTag" in cls_name:
         energy_delta = -2
     elif "WaterTrampoline" in cls_name:
+        fun_bonus = 3
+    elif "EuchreTournamentAwardsCeremony" in cls_name:
         fun_bonus = 3
     elif "FancyCraft" in cls_name:
         fun_bonus = 5
@@ -680,6 +690,8 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
         tomorrow_start_fun = 4
     elif "EpicPrank" in cls_name:
         tomorrow_start_fun = 4
+    elif "Rouladen" in cls_name:
+        tomorrow_start_energy = 3
     elif "TreatStoreRun" in cls_name or "FancyFloatie" in cls_name:
         immediate_cards_gained = 1
     elif "BougieCoffeeMachine" in cls_name:
@@ -688,7 +700,7 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
         conditional_fun_bonus = 3
     elif "QuacksBehavior" in cls_name:
         conditional_fun_bonus = 2
-    elif "NewfangledTresFute" in cls_name:
+    elif "NewfangledTresFute" in cls_name or "Colouring" in cls_name:
         conditional_fun_bonus = 2
     elif "CheesyPhoneGame" in cls_name:
         conditional_fun_bonus = 2
@@ -699,8 +711,6 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
     signed_match_benefit = float(fun_bonus) - float(energy_delta) * 0.90
     if "Double" in cls_name and signed_match_benefit == 0.0:
         signed_match_benefit = 2.5
-    elif "EuchreTournamentAwardsCeremony" in cls_name:
-        signed_match_benefit = 1.8
     elif after_all_tags:
         signed_match_benefit = 1.7
 
@@ -713,6 +723,7 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
             or "FancyCraft" in cls_name
             or "AfterDinnerEntertainment" in cls_name
             or "NosShirt" in cls_name
+            or "EuchreTournamentAwardsCeremony" in cls_name
         )
     )
     is_tomorrow_scaler = bool(
@@ -749,7 +760,6 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
         and not is_single_buff
         and (
             ("AllCardsAfter" in cls_name and "Double" not in cls_name)
-            or "EuchreTournamentAwardsCeremony" in cls_name
             or after_all_tags
         )
     )
@@ -780,6 +790,7 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
             or "KayakBehavior" in cls_name
             or "TellAStoryBehavior" in cls_name
             or "PaddleboardBehavior" in cls_name
+            or "EuchreTournamentAwardsCeremony" in cls_name
         )
     )
 
@@ -817,7 +828,6 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
         or has_on_card_play
         or has_on_card_acquire
         or "ChristmasNameDraw" in cls_name
-        or "ColouringBehavior" in cls_name
     ):
         bucket = 2
     elif is_single_buff or "FunForAllCardsAfterDoubleBehavior" in cls_name:
@@ -1047,7 +1057,7 @@ class _EvalPlayerAI(RandomAI):
             )
             bucket = prof.play_order_bucket
             if (
-                card.title in {"Nos Book", "Colouring"}
+                card.title == "Nos Book"
                 and not player.played_today
             ):
                 bucket = 6
@@ -1295,21 +1305,6 @@ class _EvalPlayerAI(RandomAI):
                 range(len(options)),
                 key=lambda i: sum(
                     1 for c in player.hand if c.tags & options[i].tags
-                ),
-            )
-        if last_played == "Colouring":
-            zero_tag = (
-                player.character.zero_fun_tag
-                if player.character is not None
-                else None
-            )
-            wanted_tags = _wanted_tags_for_player(player)
-            return max(
-                range(len(options)),
-                key=lambda i: (
-                    0 if (zero_tag and zero_tag in options[i].tags) else 1,
-                    sum(wanted_tags.get(t, 0.0) for t in sorted(options[i].tags)),
-                    len(options[i].tags),
                 ),
             )
         if last_played == "Address the Food":
@@ -2512,7 +2507,6 @@ class ArgonBrain(GreedyAI):
                     "Bend the Rules",
                     "Forced Family Fun",
                     "Movie",
-                    "Rouladen",
                 }
                 for c in (*player.hand, *player.played_today)
             )
@@ -3208,6 +3202,10 @@ class ArgonBrain(GreedyAI):
 
         needs_full_end_day = any(
             _build_profile(c).has_end_day_hook for c in player.played_today
+        ) or any(
+            type(c.effective_behavior).modify_tomorrow_day_fun
+            is not CardBehavior.modify_tomorrow_day_fun
+            for c in player.tomorrow_cards
         )
         eval_sim = terminal_sim
         if needs_full_end_day:
@@ -3267,7 +3265,7 @@ class ArgonBrain(GreedyAI):
             for c in player.played_today:
                 if c.title == "Fit to Print" and len(player.played_today) <= 4:
                     if all(
-                        len(player.played_today) > len(opp.played_today)
+                        len(player.played_today) >= len(opp.played_today)
                         for idx, opp in enumerate(terminal_sim.players)
                         if idx != player_index
                     ):
@@ -3281,7 +3279,7 @@ class ArgonBrain(GreedyAI):
                         if idx != player_index
                     ):
                         today_total_fun -= (
-                            3.6 if len(player.played_today) <= 3 else 1.9
+                            4.5 if len(player.played_today) <= 3 else 2.4
                         )
                 elif c.title == "Puerto Rico":
                     today_total_fun -= 1.2

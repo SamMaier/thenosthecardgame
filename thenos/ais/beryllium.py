@@ -43,7 +43,6 @@ _STOCHASTIC_PLAY_TITLES: frozenset[str] = frozenset(
         "Booby Prize",
         "Bougie Coffee Machine",
         "Dominion",
-        "Euchre Awards Ceremony",
         "Euchre Tournament",
         "Fishing Boat",
         "Grocery Store Run",
@@ -64,7 +63,6 @@ _ACQUIRER_TITLES: frozenset[str] = frozenset(
         "Booby Prize",
         "Bougie Coffee Machine",
         "Dominion",
-        "Euchre Awards Ceremony",
         "Euchre Tournament",
         "Fancy Floatie",
         "Fishing Boat",
@@ -73,7 +71,6 @@ _ACQUIRER_TITLES: frozenset[str] = frozenset(
         "Long Distance Visitors",
         "Make Plans",
         "Medical Advice",
-        "Photo Shoot",
         "Scout Other Cottages",
         "Scrabble",
         "Ski Boat",
@@ -96,7 +93,6 @@ _HIGH_COPY_FOOD_TITLES: frozenset[str] = frozenset(
         "Ice Wine",
         "Morning Coffee",
         "Potato Pancakes",
-        "Rouladen",
         "Würstchen",
     }
 )
@@ -900,7 +896,7 @@ def _contextual_copy_value(
                 1 for c in prior_cards if "Outdoors" in c.tags
             )
         elif title == "Outdoor Movie":
-            board_fun = 1.0 + 2.0 * sum(
+            board_fun = 2.0 * sum(
                 1 for c in prior_cards if "Relax" in c.tags
             )
         elif title in {"Evening on the Dock", "Nos Book"}:
@@ -1284,17 +1280,6 @@ def _evaluate_istanbul_discards(
     )
 
     post_draws = 0
-    s_tags = source_card.tags
-    for pc in orig_played[:-1]:
-        if _effective_card_title(pc) == "Euchre Awards Ceremony" and (
-            s_tags & {"Food", "Board Game"}
-        ):
-            post_draws += 1
-    for tc in player.tomorrow_cards:
-        if _effective_card_title(tc) == "Photo Shoot" and (
-            s_tags & {"Social", "Relax"}
-        ):
-            post_draws += 1
 
     neutral_pair = [
         CardInstance(-951, _NEUTRAL_DRAFT_DEFNS[0]),
@@ -2020,7 +2005,7 @@ class _FastArgonEvalAI(_EvalPlayerAI):
             )
             bucket = prof.play_order_bucket
             if (
-                card.definition.title in {"Nos Book", "Colouring"}
+                card.definition.title == "Nos Book"
                 and not player.played_today
             ):
                 bucket = 6
@@ -2898,10 +2883,13 @@ class BerylliumBrain(ArgonBrain):
         title = card.title
 
         if title == "Euchre Awards Ceremony":
-            cheap_cnt = sum(
-                1 for c in player.hand if c is not card and c.effective_cost <= 2
+            bg_cnt = sum(
+                1
+                for c in player.hand
+                if c is not card and "Board Game" in c.tags
             )
-            bonus += 1.45 + 0.35 * min(cheap_cnt, 4)
+            if bg_cnt:
+                bonus += 1.0 + 0.35 * min(bg_cnt, 3)
         elif title == "Photo Shoot" and days_left >= 1:
             bonus += 1.40
         elif title == "Rouladen":
@@ -2936,31 +2924,6 @@ class BerylliumBrain(ArgonBrain):
             for c in (*player.hand, *player.played_today)
         ):
             bonus += 1.35
-        elif title == "Colouring":
-            if (
-                getattr(card.effective_behavior, "after_all_tags", False)
-                and player.character is not None
-                and player.character.zero_fun_tag is not None
-            ):
-                bonus -= 6.0
-            else:
-                tag_scalers = sum(
-                    1
-                    for c in player.hand
-                    if c is not card
-                    and (
-                        _beryllium_build_profile(c).is_multi_scaler
-                        or _beryllium_build_profile(c).is_before_scaler
-                        or c.title
-                        in {
-                            "Newfangled Tres Fute",
-                            "Potato Pancakes",
-                            "Keeper",
-                            "Camp Crossroads Dessert",
-                        }
-                    )
-                )
-                bonus += 1.25 + 1.10 * min(tag_scalers, 3)
         elif title == "Scout Other Cottages" and days_left >= 1:
             if not player.played_today and not any(
                 _beryllium_build_profile(c).must_play_first
@@ -3011,10 +2974,6 @@ class BerylliumBrain(ArgonBrain):
         self, game: Game, player_index: int, playable_indices: Sequence[int]
     ) -> bool:
         player = game.players[player_index]
-        if any(c.title == "Photo Shoot" for c in player.tomorrow_cards):
-            return True
-        if any(c.title == "Euchre Awards Ceremony" for c in player.played_today):
-            return True
         for idx in playable_indices:
             if idx < len(player.hand):
                 if player.hand[idx].title in _STOCHASTIC_PLAY_TITLES:
@@ -3269,7 +3228,6 @@ class BerylliumBrain(ArgonBrain):
             "Food" in (c.definition.tags if not c.markers else c.tags)
             and _effective_card_title(c)
             in {
-                "Rouladen",
                 "High-End Red",
                 "High-End White",
                 "Morning Coffee",
@@ -4083,6 +4041,14 @@ class BerylliumBrain(ArgonBrain):
             if _beryllium_build_profile(c).has_end_day_hook:
                 needs_full_end_day = True
                 break
+        if not needs_full_end_day:
+            for tc in player.tomorrow_cards:
+                if (
+                    type(tc.effective_behavior).modify_tomorrow_day_fun
+                    is not CardBehavior.modify_tomorrow_day_fun
+                ):
+                    needs_full_end_day = True
+                    break
         eval_sim = terminal_sim
         if needs_full_end_day:
             scoring = _beryllium_copy_game(terminal_sim)
@@ -4163,7 +4129,7 @@ class BerylliumBrain(ArgonBrain):
                         if idx != player_index
                     ):
                         today_total_fun -= (
-                            3.6 if len(player.played_today) <= 3 else 1.9
+                            4.5 if len(player.played_today) <= 3 else 2.4
                         )
                 elif eff_title == "Puerto Rico":
                     today_total_fun -= 1.2
@@ -4255,8 +4221,6 @@ class BerylliumBrain(ArgonBrain):
         tom_energy_delta = 0
         tom_tag_bonuses: dict[str, float] = {}
         tom_all_tags = False
-        has_colouring = False
-        has_photo_shoot = False
         has_dates_first = False
 
         for tc in next_tomorrow_cards:
@@ -4293,11 +4257,7 @@ class BerylliumBrain(ArgonBrain):
                     )
             if bool(getattr(tc.effective_behavior, "tomorrow_all_tags", False)):
                 tom_all_tags = True
-            if t_title == "Colouring":
-                has_colouring = True
-            elif t_title == "Photo Shoot":
-                has_photo_shoot = True
-            elif t_title == "Date's First Nos":
+            if t_title == "Date's First Nos":
                 has_dates_first = True
 
         tom_energy_value = (
@@ -4645,38 +4605,6 @@ class BerylliumBrain(ArgonBrain):
 
         extra = 0.0
 
-        if has_colouring:
-            if (
-                player.character is not None
-                and player.character.zero_fun_tag is not None
-            ):
-                extra -= 18.0
-            else:
-                extra += 2.2
-                for hc in hand:
-                    h_prof = _beryllium_build_profile(hc)
-                    if h_prof.is_multi_scaler or h_prof.is_before_scaler:
-                        extra += max(0.0, h_prof.signed_match_benefit * 2.2)
-                    elif hc.definition.title == "Newfangled Tres Fute":
-                        extra += 6.0
-                    elif hc.definition.title in {
-                        "Potato Pancakes",
-                        "Keeper",
-                        "Camp Crossroads Dessert",
-                    }:
-                        extra += 3.0
-
-        if has_photo_shoot:
-            cheap_held = sum(
-                1
-                for hc in hand
-                if (hc.definition.cost if not hc.markers else hc.effective_cost)
-                <= 2
-            )
-            extra += 1.8 + 0.65 * min(cheap_held, 3)
-            if any(hc.definition.title == "Paddleboat" for hc in hand):
-                extra += 3.5
-
         if has_dates_first:
             cheap_or_energy = sum(
                 1
@@ -4697,7 +4625,7 @@ class BerylliumBrain(ArgonBrain):
                 ):
                     extra += 2.2 * self.RESERVE_TOMORROW_WEIGHT
             elif title == "Paddleboat":
-                if has_photo_shoot or any(
+                if any(
                     other is not hc
                     and other.definition.title in _ACQUIRER_TITLES
                     for other in hand
@@ -4705,8 +4633,6 @@ class BerylliumBrain(ArgonBrain):
                     extra += 2.5 * self.RESERVE_TOMORROW_WEIGHT
             elif title == "Wedding Anniversary":
                 extra += 2.1 * self.RESERVE_TOMORROW_WEIGHT
-            elif title == "Euchre Awards Ceremony":
-                extra += 1.8 * self.RESERVE_TOMORROW_WEIGHT
             elif title == "Potato Pancakes":
                 relax_cnt = sum(
                     1

@@ -27,15 +27,16 @@ class CanoeTests(unittest.TestCase):
         game = empty_game()
         player = game.players[0]
         player.energy = 9
+        rouladen = make_card("rouladen")
+        rouladen.is_tomorrow = True
+        player.tomorrow_cards.append(rouladen)
         player.hand.extend(
             [
-                make_card("rouladen"),
                 make_card("canoe"),
                 make_card("nos-shirt"),
             ]
         )
 
-        game.play_card(0, 0)
         canoe = game.play_card(0, 0)
         item = player.hand[0]
 

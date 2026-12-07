@@ -104,20 +104,18 @@ class StayUpLateBehavior(CardBehavior):
 
 
 class PhotoShootBehavior(CardBehavior):
-    """While active Tomorrow, pick a Suitcase card after each Social or Relax play."""
+    """While active Tomorrow, double today's net Fun if it is 10 or less."""
 
     has_tomorrow_action = True
-    tags = frozenset({"Social", "Relax"})
 
-    def on_tomorrow_card_play(
+    def modify_tomorrow_day_fun(
         self,
         game: Game,
         player: PlayerState,
-        source: CardInstance,
-        played_card: CardInstance,
-    ) -> None:
-        if bool(self.tags.intersection(played_card.tags)):
-            game.pick_from_suitcase(game.players.index(player))
+        card: CardInstance,
+        day_fun: int,
+    ) -> int:
+        return day_fun * 2 if day_fun <= 10 else day_fun
 
 
 SING_SONG = CardDefinition(
@@ -150,6 +148,5 @@ PHOTO_SHOOT = CardDefinition(
     title="Photo Shoot",
     tags=frozenset({"Social", "Outdoors"}),
     cost=3,
-    base_fun=-1,
     behavior=PhotoShootBehavior(),
 )

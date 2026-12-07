@@ -14,11 +14,11 @@ class PotatoPancakesTests(unittest.TestCase):
         player.tomorrow_cards = [tomorrow]
         game.give_card(0, make_card("potato-pancakes"))
         game.play_card(0, 0)
-        self.assertEqual(player.energy, 9)
+        self.assertEqual(player.energy, 8)
 
     def test_no_previous_relax_cards(self):
         game = empty_game()
         game.players[0].energy = 7
         game.give_card(0, make_card("potato-pancakes"))
         game.play_card(0, 0)
-        self.assertEqual(game.players[0].energy, 5)
+        self.assertEqual(game.players[0].energy, 4)
