@@ -340,7 +340,7 @@ class FitToPrintBehavior(CardBehavior):
             for opponent in game.players
             if opponent is not player
         ]
-        bonus = 5 if all(
+        bonus = 4 if all(
             player_card_count >= opponent_count
             for opponent_count in opponent_card_counts
         ) else 0
@@ -525,7 +525,7 @@ FIT_TO_PRINT = CardDefinition(
     title="Fit to Print",
     tags=frozenset({"Board Game", "Indoors"}),
     cost=2,
-    base_fun=0,
+    base_fun=1,
     behavior=FitToPrintBehavior(),
 )
 

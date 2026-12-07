@@ -13,7 +13,7 @@ class FitToPrintTests(unittest.TestCase):
             card.definition.tags,
             frozenset({"Board Game", "Indoors"}),
         )
-        self.assertEqual(card.definition.base_fun, 0)
+        self.assertEqual(card.definition.base_fun, 1)
 
     def test_scores_bonus_when_played_most_cards_including_ties(self) -> None:
         for opponent_count in (1, 2):
@@ -47,7 +47,33 @@ class FitToPrintTests(unittest.TestCase):
         )
         game.players[2].played_today.append(make_card("fajitas"))
 
-        self.assertEqual(game.card_fun(0, card), 0)
+        self.assertEqual(game.card_fun(0, card), 1)
+
+    def test_printed_fun_scales_with_work_call_and_wedding_anniversary(self) -> None:
+        for opp_cards, expected_fun in ((3, 2), (2, 10)):
+            with self.subTest(case="work-call", opp_cards=opp_cards):
+                game = empty_game()
+                player = game.players[0]
+                player.energy = 7
+                player.hand.extend([make_card("work-call"), make_card("fit-to-print")])
+                game.play_card(0, 0)
+                ftp = game.play_card(0, 0)
+                game.players[1].played_today.extend(
+                    make_card("fajitas") for _ in range(opp_cards)
+                )
+                self.assertEqual(game.card_fun(0, ftp), expected_fun)
+
+        for opp_cards, expected_fun in ((2, 1), (1, 5)):
+            with self.subTest(case="wedding-anniversary", opp_cards=opp_cards):
+                game = empty_game()
+                p0 = game.players[0]
+                p0.energy = 7
+                game.players[1].played_today.append(make_card("fit-to-print"))
+                p0.hand.append(make_card("wedding-anniversary"))
+                copied = game.play_card(0, 0)
+                for _ in range(opp_cards - 1):
+                    game.players[1].played_today.append(make_card("fajitas"))
+                self.assertEqual(game.card_fun(0, copied), expected_fun)
 
 
 if __name__ == "__main__":

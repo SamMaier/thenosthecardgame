@@ -53,7 +53,6 @@ from thenos.ais.osmium import (
     _PF_HAS_END_DAY,
     _PF_MAY_HAVE_TAG_MARKERS,
     _RELAX_PAYOFF_TITLES,
-    _SLUG_RANK_GETTER,
     _STOCHASTIC_PLAY_TITLES,
     _TRUNK_PEEK_TITLES,
     _TRUNK_REORDER_TITLES,
@@ -94,10 +93,12 @@ _IRIDIUM_ACQUIRER_GAIN_BY_SLUG: dict[str, float] = {}
 
 _IRIDIUM_SLUGS: tuple[str, ...] = ()
 _IRIDIUM_SLUG_TO_IDX: dict[str, int] = {}
-_IRIDIUM_BASE_COUNT = 104
+_IRIDIUM_BASE_COUNT = 116
+_IRIDIUM_BASE_TOTAL = 3 * _IRIDIUM_BASE_COUNT
 _IRIDIUM_WEIGHTS_LOADED = False
 _IRIDIUM_WEIGHTS: tuple[float, ...] = ()
 _IRIDIUM_BASE_WEIGHTS: tuple[float, ...] = ()
+_IRIDIUM_BASE_WEIGHTS_BY_DL: tuple[tuple[float, ...], ...] = ()
 _IRIDIUM_SLUG_W0: dict[str, float] = {}
 _IRIDIUM_SLUG_WSLOPE: dict[str, float] = {}
 _IRIDIUM_SLUG_WD1: dict[str, float] = {}
@@ -128,11 +129,15 @@ class _IridiumCardSpec:
     non_wc_bf: float
     item_cost: int
     relax_bf: int
+    bg_bf: int
     has_tag_max: bool
     partner_bf: float
     w0: float
     w_slope: float
     w_d1: float
+    seen_bit: int
+    w_by_day: tuple[float, ...]
+    w_by_day_half: tuple[float, ...]
     tom_e: int
     tom_f: int
     tom_all_tags: bool
@@ -144,80 +149,110 @@ _IRIDIUM_SPEC_BY_SLUG: dict[str, _IridiumCardSpec] = {}
 
 # BEGIN_IRIDIUM_WEIGHTS
 _IRIDIUM_EMBEDDED_WEIGHTS: tuple[float, ...] = (
-    0.000000, 0.000000, 0.000000, 0.000000, 0.000000, -0.323843, 0.158930, 1.030389,
-    -0.245190, 0.639551, 0.000000, 7.082077, 1.723139, 1.329876, -1.563252, -0.296571,
-    0.506168, 0.129400, 0.153528, 1.218066, -0.956953, 0.600955, -0.005650, 0.212142,
-    1.991451, -0.626869, 1.389071, 0.127361, -0.199415, -0.116120, 6.855374, 0.581667,
-    -0.945701, 0.169711, 0.245632, 0.124906, 0.148954, 0.803973, 0.117559, 0.324559,
-    -4.724005, 1.220866, -0.131630, 0.656489, 0.150373, 0.066767, 0.090579, 0.459473,
-    0.000000, 0.191001, -0.057359, 0.254027, 0.371910, 0.103046, -0.010682, 0.506359,
-    0.640020, 0.041854, -0.438702, 0.175543, 0.000000, 0.110710, 0.045177, 0.000000,
-    0.000000, -0.118482, 0.092481, 0.353501, 0.610166, -0.255947, -0.254512, 0.400149,
-    0.267963, 0.103611, 0.160263, 0.091603, 0.548717, 0.674711, 0.374318, -0.080525,
-    -0.078766, 1.278404, -3.228780, -1.941939, -0.018768, 0.069392, -0.943344, -1.111962,
-    -0.305965, -0.658086, 0.607104, 0.459614, 0.928438, 0.756331, 0.242970, 0.562396,
-    0.036378, 0.048564, 0.351659, 0.209492, 0.943869, 0.100957, 0.017541, -0.137387,
-    1.051937, 0.058369, -0.325187, 0.222669, -0.321372, -0.162515, -1.682304, 0.826801,
-    1.285996, 1.611642, -0.422103, 0.220250, 0.242648, -0.710277, -0.766617, -1.799631,
-    0.847748, -0.112827, -0.335612, 0.043030, 0.096192, 0.384302, 0.634810, -1.332572,
-    -0.458965, 0.052381, -0.099786, 1.332716, -0.416929, 0.200366, -1.063979, 0.363536,
-    0.187252, -0.929432, 0.928527, -0.748390, 1.372339, 0.564570, -0.526524, 1.360508,
-    -0.525046, 0.279231, 2.612691, -0.159903, -0.209534, -1.228254, 0.033443, 0.289653,
-    0.307682, 2.409336, -0.716994, -0.422720, 0.324782, -0.071698, 1.119961, -0.376888,
-    -0.173034, -0.754779, -0.541528, -0.171928, -0.269207, -0.714189, -0.348830, -1.019805,
-    -0.487662, -0.069722, 1.063038, -0.594497, 0.417150, -0.595023, -1.197882, -0.190657,
-    0.508703, -0.411347, -0.096428, -1.171882, -0.377341, 0.187548, 0.029546, 0.069179,
-    -0.054600, 0.812705, -0.412548, -0.265234, -0.614535, -0.431353, 0.174473, -0.753576,
-    -0.238913, -0.000722, -0.407622, -0.081711, 0.337867, 0.723511, -0.785001, -0.129889,
-    0.609974, -0.726856, 0.548475, -1.264890, 3.829360, 0.591638, 0.464122, 0.094535,
-    -0.208789, -0.191987, 1.612802, 0.756860, -0.064988, -0.645657, 0.315856, -0.832621,
-    -0.207296, 0.507739, -0.664450, 0.943870, 0.177018, -0.025101, 1.303276, -0.083042,
-    1.399561, -0.260417, -1.478720, 1.039037, 0.055323, 0.278584, -1.075033, 0.091134,
-    -0.672114, 0.612617, -0.405214, -0.098391, -1.156202, 0.669356, 0.302801, 1.824799,
-    -0.515474, -0.172898, 0.037565, -0.471919, 0.269598, -0.481913, -0.698196, 0.726515,
-    -0.960735, 0.704593, -0.426340, 1.204719, -0.299854, -2.384066, -0.522121, -0.670481,
-    -0.313546, -1.805279, -0.531265, 0.046075, 0.286839, 1.030277, -0.076276, -0.407423,
-    -0.805655, -0.053756, -3.580824, 1.667759, 0.162885, -2.467228, 1.163259, 0.289700,
-    -0.784770, 0.230325, -0.106525, 2.048882, -0.521082, 0.548169, -0.258354, -0.551461,
-    0.200417, -0.301056, 0.661261, -0.483027, 1.271905, 0.734231, 0.191482, -0.898558,
-    2.074950, -0.228677, -1.198900, 0.460455, 0.684597, 0.555555, -0.659921, 0.405958,
-    -0.538364, 0.028879, 0.022794, -0.533654, 0.527027, -0.322962, 1.000242, -0.471910,
-    -0.697783, -0.090883, -0.194123, 0.035764, -1.442181, -0.260668, 0.502302, -2.080625,
-    0.057183, -0.221431, -1.326957, 0.589462, -0.107267, -2.198890, 0.126434, 0.043987,
-    1.681831, 0.041976, 0.259349, 2.074003, -0.826964, 0.095259, -0.452731, 0.782070,
-    -0.092759, 2.844257, -0.952168, -0.200738, -0.336039, -1.194798, 0.005651, -0.771159,
-    1.437947, -0.465607, 0.743084, -0.780786, 0.405967, -1.072354, 0.722497, 0.043470,
-    -0.719159, 0.251975, 0.036316, 0.795734, 0.365682, 0.292426, -1.290615, 1.252963,
-    0.678307, -0.287002, -0.696736, -0.573341, 0.184137, 1.626960, -0.300809, 0.518513,
-    2.162642, -1.527772, 2.810928, -0.165748, -3.222869, -0.572768, -1.109772, -0.950816,
-    4.489137, -1.184041, -3.838334, 1.454783, -0.759399, -2.180648, -0.223685, -0.970195,
-    -0.314372, -0.797154, -0.071617, -0.545625, 4.343570, -1.086271, 1.008539, 1.105804,
-    -1.256139, -0.194009, 1.658270, -0.202568, 0.335382, -0.413504, -0.313941, 0.027714,
-    1.783910, -0.152536, 0.619396, -0.297721, 1.920842, -0.439683, 2.551385, 0.841904,
-    0.065045, -1.292351, -0.575075, 0.228313, -0.060316, -0.561007, -0.264919, -0.626098,
-    0.020431, -0.149236, -0.560189, -0.367210, -0.210881, 0.080922, 0.580081, -0.789916,
-    -2.004182, -0.286986, 1.176647, -0.825410, 0.135633, -0.123700, -0.189834, 0.354301,
-    -0.290510, 1.925417, -0.287013, -0.712013, 1.773705, -0.146332, 0.224085, -0.058941,
-    -0.640617, -0.251952, -0.647656, 1.107637, -0.310448, -0.489633, 0.458255, -0.081417,
-    -0.459488, -0.559330, -0.233867, -2.139651, 1.394049, 0.461238, 2.628551, -1.590086,
-    0.573840, 0.056985, 0.357159, -0.088257, -0.551857, -0.289033, 0.256222, -0.922382,
-    0.683076, -1.267520, -1.511292, -0.697434, 1.308365, -1.684665, 1.533239, 0.102843,
-    -1.898667, -0.359007, -0.825577, -0.107336, -0.144052, 0.070673, -1.153061, 0.563062,
-    0.443175, -0.616611, 1.601303, 0.318115, -0.899394, 0.089877, -0.650612, 0.290468,
-    -0.014198, -0.627504, -0.119068, -0.232653, -0.048732, -1.294949, 0.850927, 0.265033,
-    -1.380070, -0.294187, -0.793796, 0.203148, -1.450983, -0.656463, 0.569398, -1.217178,
-    -0.000866, -1.156778, -0.665088, -0.121691, -0.704752, 0.484591, -0.766071, 1.357568,
-    -0.012266, -0.000552, 1.231073, 0.438630, -0.061420, 0.347305, 0.633792, -0.238868,
-    -0.728214, 0.035190, 0.154743, 0.010916, -0.068925, 0.202074, -1.320972, -0.841351,
-    0.112591, -1.413132, 0.915714, 0.168932, -0.326358, -0.583462, -0.417520, 0.145570,
-    -0.943581, 0.268244, -0.326097, 0.360655, 0.231794, 0.421921, -0.053512, 0.108637,
-    -1.341358, 1.026392, 0.131645, -0.979491, -0.317877, -0.164523, -0.788564, -0.574173,
-    -0.028514, 1.401890, 1.025957, 1.203025, 0.949764, -0.969486, 0.176509, -0.909928,
-    -0.225001, 0.255833, -0.167844, -0.025543, 0.267441, -0.634363, 0.684594, 0.143321,
-    2.378389, 0.606862, -0.251756, -1.488036, -0.762529, -0.754357, -0.030661, -0.785141,
-    -0.151166, 0.004955, -0.628305, -0.262693, 2.564435, -0.449327, -0.032181, -0.305734,
-    0.959274, -2.060367, 3.077804, -0.235123, 0.693260, 2.075201, 0.097394, -0.129659,
-    2.488049, -0.536285, -1.082728,
+    0.000000, 0.000000, 0.000000, 0.000000, 0.000000, -0.989499, 0.398423, 0.963541,
+    -0.166337, 0.733252, 0.000000, 4.697012, 1.715064, 1.308570, -1.531752, -0.295632,
+    0.631485, 0.050057, 0.238613, 1.252543, -0.971047, 0.613591, 0.029061, 0.170695,
+    2.004789, -0.613004, 1.340279, -0.021384, -0.189223, 0.585482, 6.821492, 0.538681,
+    -0.905602, 0.136375, 0.243730, 0.154519, 0.151249, 0.640779, 0.190140, 0.362703,
+    -4.671999, 0.988087, -0.098955, 0.294473, 0.216991, 0.033426, 0.021699, 0.529222,
+    0.000000, 0.191666, -0.038440, 0.351251, 0.454956, 0.016797, 0.004482, 0.625987,
+    0.760248, 0.072883, -0.350162, 0.230164, 0.000000, 0.028021, 0.112035, 0.000000,
+    0.000000, -0.244898, 0.001903, 0.421044, 0.699387, -0.407459, -0.320918, 0.472526,
+    0.297025, 0.179657, -0.015919, 0.281786, 0.598874, -0.672904, 0.796618, -0.104867,
+    -0.017362, 1.103099, -3.226831, -1.936344, -0.027390, 0.075050, -0.959923, -1.124091,
+    -0.331051, -0.660339, 0.609353, 0.442653, 0.943220, 0.670668, 0.195831, 0.561380,
+    0.083167, 0.048564, 0.261499, 0.225242, 0.927148, 0.079330, 0.074781, 0.079395,
+    -0.133594, -0.047185, 0.112614, 0.227293, 0.000000, -1.085527, 0.011709, 0.259701,
+    -0.048568, 0.202949, 0.406309, 0.152702, 0.000000, 0.000000, 0.000000, 0.000000,
+    0.000000, -0.782719, -0.137779, -0.235319, 0.037176, 0.036334, 0.000000, 0.306709,
+    0.012775, 0.059932, -0.003692, 0.186398, -0.147689, -0.187016, -0.125801, -0.118907,
+    -0.010767, -0.173005, -0.111047, -0.226043, -0.173872, 0.000000, 0.000000, 0.000000,
+    0.000000, 0.000000, 0.000000, 0.000000, 0.000000, -0.100003, -0.103098, 0.139368,
+    -0.060787, -0.033770, -0.034753, 0.128478, 0.170351, -0.131058, 0.410627, -0.521351,
+    0.218387, -0.147563, -0.003749, -0.126586, 0.000000, -0.277973, -0.182624, -0.186790,
+    0.090724, -0.266172, 0.227185, -0.084418, -0.367251, 0.265144, 0.193276, -0.295069,
+    0.000000, -0.293137, 0.387342, 0.000000, 0.000000, -0.253727, -0.081950, -0.062559,
+    -0.377939, -0.577714, 0.234876, -0.005934, -0.232621, -0.003848, -0.357067, 0.194902,
+    0.000211, -0.017617, 0.035386, -0.214050, 0.328666, -0.717755, -0.024121, -0.004837,
+    -0.063293, 0.091293, -0.103705, -0.044261, -0.173661, -0.083379, 0.115860, -0.005504,
+    0.062527, 0.169462, 0.094109, 0.218294, -0.096681, 0.000000, -0.332289, 0.008915,
+    -0.090348, -0.186438, 0.069990, 0.709629, 0.000000, 0.787026, -0.071391, -0.206153,
+    0.000000, 0.000000, 0.035170, -0.130032, 0.000000, -0.041128, -0.338851, -0.002213,
+    0.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.235198, -0.206195, -0.257920,
+    -0.027178, 0.149203, 0.000000, 0.041820, -0.203292, 0.031214, 0.240591, 0.130342,
+    0.166521, -0.053620, -0.253032, -0.246738, -0.069662, -0.184772, -0.315608, -0.082813,
+    0.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.000000,
+    0.000000, 0.000000, 0.062429, -0.037743, 0.062956, 0.027716, -0.068124, 0.074363,
+    -0.025576, -0.133080, 0.140136, -0.154972, 0.125672, 0.049845, -0.095949, 0.221642,
+    0.000000, -0.038543, 0.002327, 0.237567, 0.211451, 0.068927, 0.093763, -0.143414,
+    0.810909, -0.002465, -0.063626, 0.354784, 0.000000, 0.075259, -0.046879, 0.000000,
+    0.000000, -0.132106, 0.051408, -0.004549, 0.611903, -0.058762, 0.116097, -0.002894,
+    0.284631, 0.015057, -0.070946, 0.097621, -0.034984, -0.017177, 0.400619, 0.024146,
+    0.217135, -0.417524, 0.078948, 0.079527, -0.010486, -0.042490, -0.006692, -0.047643,
+    0.042084, 0.025132, 0.005192, -0.223646, 0.005778, -0.195686, -0.106418, -0.069408,
+    -0.040385, 0.000000, -0.198326, -0.163026, 0.089258, -0.032016, 0.251998, 0.266672,
+    0.000000, -0.403526, 0.103531, -0.043614, 0.000000, 0.000000, -0.026882, -0.136739,
+    0.061166, 0.035457, 0.059887, 0.415264, 1.099964, 0.068973, -0.325904, 0.296673,
+    -0.314261, -0.156324, -1.700018, 0.826270, 1.282309, 1.591581, -0.410336, 0.207585,
+    0.111517, -0.729210, -0.779735, -1.717499, 0.858946, -0.104515, -0.298469, 0.042251,
+    0.104378, 0.488760, 0.646123, -1.322204, -0.478319, 0.047252, -0.098434, 1.220177,
+    -0.439475, 0.197245, -1.022410, 0.371013, 0.190721, -0.811950, 0.957065, -0.745331,
+    1.107710, 0.514263, -0.533247, 1.255103, -0.537896, 0.269322, 2.625424, -0.165108,
+    -0.204579, -1.216665, 0.035697, 0.290576, 0.294353, 2.407731, -0.718318, -0.368912,
+    0.331772, -0.068338, 1.094678, -0.376165, -0.173032, -0.730457, -0.543761, -0.164670,
+    -0.204314, -0.701775, -0.337066, -0.880555, -0.464094, -0.058183, 1.017793, -0.597984,
+    0.411533, -0.559116, -1.194500, -0.182642, 0.555463, -0.393959, -0.101115, -1.204070,
+    -0.384619, 0.185714, -0.053183, 0.055087, -0.064282, 0.547267, -0.454851, -0.281657,
+    -0.605300, -0.433302, 0.179760, -0.636971, -0.214603, 0.006731, -0.375759, -0.076621,
+    0.337134, 0.806704, -0.776716, -0.127598, 0.612085, -0.735252, 0.557091, -1.449329,
+    3.799846, 0.581601, 0.293037, 0.062819, -0.220895, -0.115781, 1.622407, 0.763412,
+    -0.005077, -0.641478, 0.317000, -0.677932, -0.177811, 0.513965, 1.147515, -0.102152,
+    0.536919, -0.002854, 1.309069, -0.083395, 1.515917, -0.244198, -1.473690, 1.169638,
+    0.075576, 0.288602, -0.939025, 0.120664, -0.674914, 0.539436, -0.422676, -0.101375,
+    -1.161670, 0.669774, 0.302926, 1.952469, -0.495044, -0.166726, -0.065029, -0.492138,
+    0.262201, -0.483262, -0.692203, 0.720387, -0.920883, 0.704945, -0.419361, 1.199169,
+    -0.298775, -2.386920, -0.533066, -0.666321, -0.315029, -1.741608, -0.515193, 0.051953,
+    0.271993, 1.036607, -0.084094, -0.391171, -0.801611, -0.051203, -0.093234, 0.242819,
+    -0.091062, -2.398915, 1.180055, 0.292815, -0.723433, 0.235293, -0.107386, 1.910300,
+    -0.548202, 0.544396, -0.252570, -0.556394, 0.204093, -0.285919, 0.667406, -0.482550,
+    1.115871, 0.709144, 0.183161, -0.880379, 2.069513, -0.220360, -1.151766, 0.471319,
+    0.688447, 0.440306, -0.676843, 0.389332, -0.597830, 0.022930, 0.017688, 0.447690,
+    -0.116879, 0.039809, 0.947517, -0.481023, -0.696927, -0.074759, -0.193093, 0.043325,
+    -1.495190, -0.270864, 0.494024, -1.997672, 0.076260, -0.215765, -1.275258, 0.607724,
+    -0.112901, -2.149102, 0.127347, 0.053962, 1.854638, 0.058134, 0.278160, 1.917301,
+    -0.851943, 0.084666, -0.558245, 0.763433, -0.092824, 2.603796, -0.988356, -0.221949,
+    -0.275819, -1.184847, 0.010743, -0.767934, 1.439965, -0.465071, 0.724816, -0.782679,
+    0.407888, -1.027501, 0.727977, 0.046594, -0.750409, 0.243265, 0.037926, 0.703462,
+    0.355327, 0.289873, -1.350466, 1.247943, 0.671538, -0.447348, -0.719875, -0.583919,
+    0.174142, 1.625797, -0.300951, 0.991858, 1.082913, -0.499224, 2.824316, -0.170876,
+    -3.219108, -0.629743, -1.121853, -0.953003, 4.574215, -1.165471, -3.842622, 1.418217,
+    -0.766644, -2.182635, -0.150730, -0.957743, -0.310631, -0.644905, -0.041875, -0.537474,
+    2.681528, -0.186584, 0.859930, 1.151874, -1.248982, -0.189018, 1.645401, -0.203969,
+    0.329859, -0.369480, -0.306006, 0.024560, 1.800862, -0.153971, 0.616819, -0.170874,
+    1.947462, -0.422841, 0.438176, -0.205547, 0.041848, -1.265164, -0.577535, 0.231387,
+    0.011221, -0.550771, -0.256727, -0.615662, 0.023699, -0.152108, -0.453538, -0.344795,
+    -0.203951, 0.305818, 0.302273, -0.011233, -0.082549, -0.315755, -0.184337, -0.855988,
+    0.126886, -0.125378, -0.107773, 0.368525, -0.293475, -0.705547, -0.206558, -0.145342,
+    1.743660, -0.141962, 0.210668, -0.070126, -0.648045, -0.250231, -0.633358, 1.104230,
+    -0.304242, -0.454849, 0.474314, -0.082259, -0.419786, -0.555529, -0.230776, -2.182846,
+    1.384803, 0.459966, -0.371042, -0.103497, -0.688721, 0.047998, 0.359160, -0.093091,
+    -0.659099, -0.305569, 0.249813, -0.894717, 0.688796, -1.267433, -1.491303, -0.689204,
+    1.304264, -1.758196, 1.519883, 0.101833, -1.690989, -0.322265, -0.805302, -0.144359,
+    -0.149991, 0.065119, -1.162630, 0.563047, 0.435450, -0.607228, 1.599100, 0.319483,
+    -0.904032, 0.085891, -0.650523, 0.181295, -0.042377, -0.626744, -0.026073, -0.215815,
+    -0.040422, -1.366960, 0.839939, 0.263333, -1.352001, -0.282663, -0.793864, 0.155193,
+    -1.461485, -0.659051, 0.538910, -1.225823, 0.006263, -1.077766, -0.656366, -0.116590,
+    -0.645583, 0.498937, -0.762242, 1.173703, -0.040554, -0.015638, 1.175285, 0.427964,
+    -0.064343, 0.401343, 0.648934, -0.238270, -0.676365, 0.038067, 0.165273, 0.136064,
+    -0.040650, 0.202080, -1.242278, -0.835588, 0.124907, -1.511141, 0.906302, 0.160049,
+    -0.348850, -0.585860, -0.421953, 0.150920, -0.935257, 0.261565, -0.452402, 0.326181,
+    0.238015, 0.566194, -0.032530, 0.121681, -1.242592, 1.041769, 0.137829, -0.881088,
+    -0.297299, -0.162359, -0.783857, -0.576842, -0.023736, 1.369401, 1.021750, 1.199429,
+    0.945753, -0.961173, 0.173406, -0.834168, -0.214240, 0.262728, -0.140069, -0.023057,
+    0.270138, -0.724937, 0.667543, 0.139350, 2.320260, 0.597264, -0.256923, -1.401522,
+    -0.742516, -0.755192, -0.044489, -0.788243, -0.154025, 0.091605, -0.616847, -0.256817,
+    2.381152, -0.481439, -0.044380, -0.325337, 0.959074, -2.061235, 2.985387, -0.263260,
+    0.692354, 1.774619, 0.057004, -0.150938, 2.384236, -0.554098, -1.088980,
 )
 # END_IRIDIUM_WEIGHTS
 
@@ -305,8 +340,6 @@ _IRIDIUM_LATE_REACTIVE_TITLES: frozenset[str] = frozenset(
         "Epic Prank",
         "Fit to Print",
         "Play With the Kids",
-        "Puerto Rico",
-        "Rouladen",
         "Solo",
     }
 )
@@ -390,6 +423,8 @@ def _rebuild_iridium_specs() -> None:
             and title not in {"Bohnanza", "Work Call"}
         ):
             pb |= 1 << 75
+        if title in {"Colouring", "Newfangled Tres Fute"}:
+            pb |= 1 << 80
 
         bf_flags = 0
         if title == "Paddleboat":
@@ -426,6 +461,8 @@ def _rebuild_iridium_specs() -> None:
             bf_flags |= 1 << 20
         elif title == "Classic Book":
             bf_flags |= 1 << 21
+        elif title == "Euchre Awards Ceremony":
+            bf_flags |= 1 << 22
         if title in _HAND_TO_TRUNK_TITLES:
             bf_flags |= 1 << 7
         if title in _TRUNK_PEEK_TITLES:
@@ -443,6 +480,8 @@ def _rebuild_iridium_specs() -> None:
             t_kind = 3
         elif title == "Epic Prank":
             t_kind = 4
+        elif title == "Rouladen":
+            t_kind = 5
         else:
             t_kind = 0
 
@@ -458,8 +497,18 @@ def _rebuild_iridium_specs() -> None:
             else 0
         )
         relax_bf = bf_int if ("Relax" in tags and title != "Water Trampoline") else 0
+        bg_bf = bf_int if ("Board Game" in tags and title != "Euchre Awards Ceremony" and bf_int > 0) else 0
         partner_bf = bf_float if (title != "Couch Tube" and cost <= 5) else 0.0
 
+        w0_v = w0_map.get(slug, 0.0)
+        ws_v = wslope_map.get(slug, 0.0)
+        wd1_v = wd1_map.get(slug, 0.0)
+        w_day = tuple(
+            w0_v
+            + (ws_v * ((float(d) - 1.0) / 4.0) if d != 1 else 0.0)
+            + (wd1_v if d == 1 else 0.0)
+            for d in range(6)
+        )
         specs[slug] = _IridiumCardSpec(
             defn=defn,
             slug=slug,
@@ -482,11 +531,15 @@ def _rebuild_iridium_specs() -> None:
             non_wc_bf=non_wc_bf,
             item_cost=item_cost,
             relax_bf=relax_bf,
-            has_tag_max=bool(ade_ex_f or item_cost or relax_bf),
+            bg_bf=bg_bf,
+            has_tag_max=bool(ade_ex_f or item_cost or relax_bf or bg_bf),
             partner_bf=partner_bf,
-            w0=w0_map.get(slug, 0.0),
-            w_slope=wslope_map.get(slug, 0.0),
-            w_d1=wd1_map.get(slug, 0.0),
+            w0=w0_v,
+            w_slope=ws_v,
+            w_d1=wd1_v,
+            seen_bit=1 << rank_i,
+            w_by_day=w_day,
+            w_by_day_half=tuple(0.5 * v for v in w_day),
             tom_e=meta.tomorrow_start_energy,
             tom_f=meta.tomorrow_start_fun,
             tom_all_tags=meta.tomorrow_all_tags,
@@ -497,19 +550,42 @@ def _rebuild_iridium_specs() -> None:
     _IRIDIUM_SPEC_BY_SLUG.update(specs)
 
 
+def _build_base_weights_by_dl(
+    w_tup: tuple[float, ...],
+) -> tuple[tuple[float, ...], ...]:
+    """Precompute effective horizon-specific base weight vectors for days_left 0..5."""
+    bc = _IRIDIUM_BASE_COUNT
+    rows: list[tuple[float, ...]] = []
+    for dl in range(6):
+        slope = (float(dl) - 1.0) / 4.0
+        is_d1 = dl == 1
+        row = list(w_tup[:bc])
+        for j in range(5, bc):
+            v = row[j]
+            if slope != 0.0:
+                v += w_tup[bc + j] * slope
+            if is_d1:
+                v += w_tup[2 * bc + j]
+            row[j] = v
+        rows.append(tuple(row))
+    return tuple(rows)
+
+
 def set_iridium_weights(weights: Sequence[float] | None) -> None:
     """Install (or clear) V_theta weights, rebuild card specs, and flush caches."""
     global _IRIDIUM_WEIGHTS_LOADED, _IRIDIUM_WEIGHTS, _IRIDIUM_BASE_WEIGHTS
+    global _IRIDIUM_BASE_WEIGHTS_BY_DL
     _ensure_iridium_caches()
     _IRIDIUM_SLUG_W0.clear()
     _IRIDIUM_SLUG_WSLOPE.clear()
     _IRIDIUM_SLUG_WD1.clear()
-    if not weights:
+    if weights is None:
         _IRIDIUM_WEIGHTS = ()
         _IRIDIUM_BASE_WEIGHTS = ()
+        _IRIDIUM_BASE_WEIGHTS_BY_DL = ()
         _IRIDIUM_WEIGHTS_LOADED = False
     else:
-        exp_dim = _IRIDIUM_BASE_COUNT + 3 * len(_IRIDIUM_SLUGS)
+        exp_dim = _IRIDIUM_BASE_TOTAL + 3 * len(_IRIDIUM_SLUGS)
         if len(weights) != exp_dim:
             raise ValueError(
                 f"Expected {exp_dim} Iridium weights, got {len(weights)}"
@@ -517,7 +593,8 @@ def set_iridium_weights(weights: Sequence[float] | None) -> None:
         w_tup = tuple(float(x) for x in weights)
         _IRIDIUM_WEIGHTS = w_tup
         _IRIDIUM_BASE_WEIGHTS = w_tup[:_IRIDIUM_BASE_COUNT]
-        base_off = _IRIDIUM_BASE_COUNT
+        _IRIDIUM_BASE_WEIGHTS_BY_DL = _build_base_weights_by_dl(w_tup)
+        base_off = _IRIDIUM_BASE_TOTAL
         for si, slug in enumerate(_IRIDIUM_SLUGS):
             off = base_off + 3 * si
             _IRIDIUM_SLUG_W0[slug] = w_tup[off]
@@ -552,6 +629,7 @@ def _ensure_iridium_caches() -> None:
     global _IRIDIUM_CACHES_READY
     global _IRIDIUM_SLUGS, _IRIDIUM_SLUG_TO_IDX, _IRIDIUM_SIM_GAME_CLS_CACHED
     global _IRIDIUM_WEIGHTS_LOADED, _IRIDIUM_WEIGHTS, _IRIDIUM_BASE_WEIGHTS
+    global _IRIDIUM_BASE_WEIGHTS_BY_DL
     global _EX_TAG_IDX, _REL_TAG_IDX
     global _IRIDIUM_CATALOG_TAG_PACKED, _IRIDIUM_CATALOG_TOTAL
     global _IRIDIUM_OUTDOORS_SHIFT, _IRIDIUM_CATALOG_OUTDOORS
@@ -590,15 +668,18 @@ def _ensure_iridium_caches() -> None:
     _IRIDIUM_SLUGS = tuple(slugs)
     _IRIDIUM_SLUG_TO_IDX = {s: i for i, s in enumerate(slugs)}
     if _IRIDIUM_EMBEDDED_WEIGHTS and not _IRIDIUM_WEIGHTS_LOADED:
-        exp_dim = _IRIDIUM_BASE_COUNT + 3 * len(slugs)
+        exp_dim = _IRIDIUM_BASE_TOTAL + 3 * len(slugs)
         if len(_IRIDIUM_EMBEDDED_WEIGHTS) == exp_dim:
             _IRIDIUM_WEIGHTS = _IRIDIUM_EMBEDDED_WEIGHTS
             _IRIDIUM_BASE_WEIGHTS = _IRIDIUM_EMBEDDED_WEIGHTS[:_IRIDIUM_BASE_COUNT]
+            _IRIDIUM_BASE_WEIGHTS_BY_DL = _build_base_weights_by_dl(
+                _IRIDIUM_EMBEDDED_WEIGHTS
+            )
             _IRIDIUM_SLUG_W0.clear()
             _IRIDIUM_SLUG_WSLOPE.clear()
             _IRIDIUM_SLUG_WD1.clear()
             for si, slug in enumerate(slugs):
-                off = _IRIDIUM_BASE_COUNT + 3 * si
+                off = _IRIDIUM_BASE_TOTAL + 3 * si
                 _IRIDIUM_SLUG_W0[slug] = _IRIDIUM_EMBEDDED_WEIGHTS[off]
                 _IRIDIUM_SLUG_WSLOPE[slug] = _IRIDIUM_EMBEDDED_WEIGHTS[off + 1]
                 _IRIDIUM_SLUG_WD1[slug] = _IRIDIUM_EMBEDDED_WEIGHTS[off + 2]
@@ -617,7 +698,6 @@ def _ensure_iridium_caches() -> None:
         "fancy-floatie": 1.0,
         "treat-store-run": 1.0,
         "scrabble": 1.5,
-        "play-with-the-kids": 1.0,
     }
     _IRIDIUM_ACQUIRER_GAIN_BY_SLUG.clear()
     _IRIDIUM_ACQUIRER_GAIN_BY_SLUG.update(acquirer_gains)
@@ -633,13 +713,21 @@ def _ensure_iridium_caches() -> None:
 
 def _iridium_feature_dim() -> int:
     _ensure_iridium_caches()
-    return _IRIDIUM_BASE_COUNT + 3 * len(_IRIDIUM_SLUGS)
+    return _IRIDIUM_BASE_TOTAL + 3 * len(_IRIDIUM_SLUGS)
 
 
 def _iridium_feature_groups() -> list[int]:
     """Return regularization group IDs (3=unpenalized day/starter, 0=base, 1=combo/hinge/w0, 2=slope/d1)."""
     _ensure_iridium_caches()
-    groups = [3] * 7 + [0] * (77 - 7) + [1] * (_IRIDIUM_BASE_COUNT - 77)
+    groups = (
+        [3] * 7
+        + [0] * (77 - 7)
+        + [1] * (_IRIDIUM_BASE_COUNT - 77)
+        + [3] * 5
+        + [2] * (_IRIDIUM_BASE_COUNT - 5)
+        + [3] * 5
+        + [2] * (_IRIDIUM_BASE_COUNT - 5)
+    )
     for gi in (20, 21, 22, 23, 25, 26, 33):
         groups[gi] = 1
     for _ in _IRIDIUM_SLUGS:
@@ -697,6 +785,7 @@ def _extract_iridium_features(
     tom_dates = 0.0
     tom_wild = 0.0
     tom_epic_prank = 0.0
+    tom_rouladen = 0.0
     tom_pos_smb = 0.0
     tom_neg_smb = 0.0
     tom_tag_bonuses: dict[str, float] = {}
@@ -716,6 +805,8 @@ def _extract_iridium_features(
             tom_wild += 1.0
         elif t_title == "Epic Prank":
             tom_epic_prank += 1.0
+        elif t_title == "Rouladen":
+            tom_rouladen += 1.0
         smb = t_meta.signed_match_benefit
         if smb > 0.0:
             tom_pos_smb += smb
@@ -800,10 +891,15 @@ def _extract_iridium_features(
     has_bohnanza = False
     fodder_cnt = 0
     has_classic_book = False
+    has_euchre_awards = False
+    max_bg_bf = 0
+    unique_tag_payoff_cnt = 0
+    heavy_costs: list[int] = []
 
     max_first_cost = 7 + (tom_e if tom_e > 0 else 0)
     best_first_fun = 0.0
     max_ade_ex_fun = 0
+    playable_base_funs: list[float] = []
 
     tag_cnts = [0] * 8
     hand_scaler_by_tag = [0.0] * 8
@@ -839,6 +935,8 @@ def _extract_iridium_features(
         total_cost += cost
         if bf > 0.0:
             base_funs.append(bf)
+            if cost <= max_first_cost:
+                playable_base_funs.append(bf)
         if (
             bf_int > 0
             and not meta.must_play_late
@@ -863,6 +961,7 @@ def _extract_iridium_features(
             heavy_cnt += 1
             if cost >= 8:
                 unplay_heavy_cnt += 1
+                heavy_costs.append(cost)
 
         if meta.immediate_energy_gain > cost and title != "Sleep In":
             net_e_pos += float(meta.immediate_energy_gain - cost)
@@ -927,6 +1026,10 @@ def _extract_iridium_features(
             has_bohnanza = True
         elif title == "Classic Book":
             has_classic_book = True
+        elif title == "Euchre Awards Ceremony":
+            has_euchre_awards = True
+        elif title in {"Colouring", "Newfangled Tres Fute"}:
+            unique_tag_payoff_cnt += 1
 
         if title != "Work Call" and bf > max_non_wc_bf and cost <= 5:
             max_non_wc_bf = bf
@@ -939,6 +1042,8 @@ def _extract_iridium_features(
             max_item_cost = cost
         if "Relax" in ctags and title != "Water Trampoline" and bf_int > max_relax_bf:
             max_relax_bf = bf_int
+        if "Board Game" in ctags and title != "Euchre Awards Ceremony" and bf_int > max_bg_bf:
+            max_bg_bf = bf_int
         if "Exercise" in ctags and title != "Schwank":
             ex_non_schwank_cnt += 1
         if title != "Couch Tube" and cost <= 5 and bf > best_partner_bf:
@@ -1004,6 +1109,17 @@ def _extract_iridium_features(
             feats.append((24, float(min(eff_h_len, 12)) * day_slope))
 
     avail_e_d6 = 7.0 + max(0.0, float(tom_e)) + net_e_pos
+    excess_avail_e = avail_e_d6 - total_cost_f
+    if eff_h_len > 0 and excess_avail_e > 0.0:
+        feats.append((111, excess_avail_e))
+    e_deficit = total_cost_f - avail_e_d6
+    if e_deficit > 0.0:
+        feats.append((112, e_deficit))
+    if tom_e > 0 and total_cost_f > 7.0:
+        feats.append((114, min(float(tom_e), total_cost_f - 7.0)))
+    raw_e_def = total_cost_f - (7.0 + max(0.0, float(tom_e)))
+    if net_e_pos > 0.0 and raw_e_def > 0.0:
+        feats.append((115, min(net_e_pos, raw_e_def)))
     if days_left == 1:
         if eff_h_len > 3:
             feats.append((25, float(eff_h_len - 3)))
@@ -1030,6 +1146,10 @@ def _extract_iridium_features(
         base_funs.sort(reverse=True)
         feats.append((34, sum(base_funs[:4])))
         feats.append((35, base_funs[0]))
+    if playable_base_funs:
+        playable_base_funs.sort(reverse=True)
+        feats.append((110, sum(playable_base_funs[:4])))
+        feats.append((113, float(len(playable_base_funs))))
     if zero_cost_cnt:
         feats.append((36, float(zero_cost_cnt)))
     if cheap_cnt:
@@ -1056,8 +1176,11 @@ def _extract_iridium_features(
                 tag_hand_scaler_match[ti] += hand_scaler_by_tag[ti]
 
     max_tag_cnt = 0
+    unique_tags_cnt = 0
     for ti in range(8):
         cnt = tag_cnts[ti]
+        if cnt > 0:
+            unique_tags_cnt += 1
         if cnt > max_tag_cnt:
             max_tag_cnt = cnt
         b_i = 45 + 4 * ti
@@ -1138,10 +1261,43 @@ def _extract_iridium_features(
         feats.append((102, float(min(fodder_cnt, 3))))
     if has_classic_book and tag_cnts[_REL_TAG_IDX] > 0:
         feats.append((103, float(min(tag_cnts[_REL_TAG_IDX], 4))))
+    if tom_rouladen > 0.0:
+        feats.append((77, tom_rouladen))
+        paid_cnt = eff_h_len - zero_cost_cnt
+        if paid_cnt > 0:
+            feats.append((78, tom_rouladen * float(min(paid_cnt, 6))))
+        if days_left == 1:
+            feats.append((104, tom_rouladen))
+    if tom_photo > 0.0 and eff_h_len > 0:
+        feats.append((105, tom_photo * float(min(eff_h_len, 8))))
+    if has_euchre_awards and max_bg_bf > 0:
+        feats.append((106, float(min(max_bg_bf, 10))))
+    if unique_tag_payoff_cnt > 0 and unique_tags_cnt > 0:
+        feats.append((107, float(unique_tag_payoff_cnt * unique_tags_cnt)))
+    if tom_all_tags and scaler_power > 0.0 and not all_cards_zeroed:
+        feats.append((108, min(scaler_power, 6.0)))
+    if days_left == 1 and unplay_heavy_cnt > 0:
+        truly_unplay_d1 = 0
+        for hc_c in heavy_costs:
+            if float(hc_c) > avail_e_d6:
+                truly_unplay_d1 += 1
+        if truly_unplay_d1 > 0:
+            feats.append((109, float(truly_unplay_d1)))
 
     is_d1 = days_left == 1
+    bc = _IRIDIUM_BASE_COUNT
+    if day_slope != 0.0 or is_d1:
+        base_end = len(feats)
+        for k in range(base_end):
+            idx_f, val_f = feats[k]
+            if 5 <= idx_f < bc:
+                if day_slope != 0.0:
+                    feats.append((bc + idx_f, val_f * day_slope))
+                if is_d1:
+                    feats.append((2 * bc + idx_f, val_f))
+
     slug_to_idx = _IRIDIUM_SLUG_TO_IDX
-    base_off = _IRIDIUM_BASE_COUNT
+    base_off = _IRIDIUM_BASE_TOTAL
     for slug in sorted(slug_seen):
         si = slug_to_idx[slug]
         w_s = slug_seen[slug]
@@ -1161,12 +1317,29 @@ def _iridium_reserve_score_plain_specs(
     days_left: int,
 ) -> float:
     """Bit-exact fast path for `_iridium_reserve_score` on plain canonical cards with no character."""
-    w = _IRIDIUM_BASE_WEIGHTS
+    if 0 <= days_left <= 5 and _IRIDIUM_BASE_WEIGHTS_BY_DL:
+        w = _IRIDIUM_BASE_WEIGHTS_BY_DL[days_left]
+    elif _IRIDIUM_WEIGHTS_LOADED and len(_IRIDIUM_WEIGHTS) >= _IRIDIUM_BASE_TOTAL:
+        w_all = _IRIDIUM_WEIGHTS
+        bc = _IRIDIUM_BASE_COUNT
+        slope = (float(days_left) - 1.0) / 4.0
+        is_d1_f = days_left == 1
+        w = tuple(
+            w_all[j]
+            if j < 5
+            else w_all[j]
+            + (w_all[bc + j] * slope if slope != 0.0 else 0.0)
+            + (w_all[2 * bc + j] if is_d1_f else 0.0)
+            for j in range(bc)
+        )
+    else:
+        w = _IRIDIUM_BASE_WEIGHTS
     val = 0.0
     tom_e = 0
     tom_photo = 0.0
     tom_dates = 0.0
     tom_epic_prank = 0.0
+    tom_rouladen = 0.0
     has_tom_bonuses = False
     tom_tag_arr: list[float] | None = None
 
@@ -1190,6 +1363,8 @@ def _iridium_reserve_score_plain_specs(
                 tom_wild += 1.0
             elif tk == 4:
                 tom_epic_prank += 1.0
+            elif tk == 5:
+                tom_rouladen += 1.0
             smb = ts.smb
             if smb > 0.0:
                 tom_pos_smb += smb
@@ -1239,19 +1414,37 @@ def _iridium_reserve_score_plain_specs(
     bf_pos_cnt = 0
     bf_pos_sum_int = 0
     max_bf_pos = 0.0
+    p_bf_cnt = 0
+    p_bf_sum_int = 0
     max_first_cost = 7 + (tom_e if tom_e > 0 else 0)
     best_first_fun = 0.0
     max_ade_ex_fun = 0
     max_non_wc_bf = 0.0
     max_item_cost = 0
     max_relax_bf = 0
+    max_bg_bf = 0
     best_partner_bf = 0.0
     hand_scaler_by_tag: list[float] | None = None
     tag_tom_match: list[float] | None = (
         [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] if has_tom_bonuses else None
     )
+    use_day_lut = 0 <= days_left <= 5
+    day_slope = (float(days_left) - 1.0) / 4.0
+    seen_mask = 0
 
     for sp in sorted_specs:
+        bit = sp.seen_bit
+        if seen_mask & bit:
+            if use_day_lut:
+                val += sp.w_by_day_half[days_left]
+            else:
+                val += 0.5 * (sp.w0 + (sp.w_slope * day_slope if day_slope != 0.0 else 0.0))
+        else:
+            seen_mask |= bit
+            if use_day_lut:
+                val += sp.w_by_day[days_left]
+            else:
+                val += sp.w0 + (sp.w_slope * day_slope if day_slope != 0.0 else 0.0)
         acc_a += sp.packed_a
         acc_b += sp.packed_b
         b_flags |= sp.bool_flags
@@ -1262,6 +1455,9 @@ def _iridium_reserve_score_plain_specs(
             bf_pos_sum_int += sp.bf_int
             if sp.bf_float > max_bf_pos:
                 max_bf_pos = sp.bf_float
+            if sp.cost <= max_first_cost:
+                p_bf_cnt += 1
+                p_bf_sum_int += sp.bf_int
         if (
             sp.bf_first_ok
             and sp.cost <= max_first_cost
@@ -1277,6 +1473,8 @@ def _iridium_reserve_score_plain_specs(
                 max_item_cost = sp.item_cost
             if sp.relax_bf > max_relax_bf:
                 max_relax_bf = sp.relax_bf
+            if sp.bg_bf > max_bg_bf:
+                max_bg_bf = sp.bg_bf
         if sp.partner_bf > best_partner_bf:
             best_partner_bf = sp.partner_bf
         if sp.is_scaler:
@@ -1321,7 +1519,6 @@ def _iridium_reserve_score_plain_specs(
     if tom_dates > 0.0 and (cheap_cnt > 0 or net_e_pos > 0.0):
         c_plus_e = float(cheap_cnt) + net_e_pos
         val += w[19] * float(tom_dates * (c_plus_e if c_plus_e < 5.0 else 5.0))
-
     day_slope = (float(days_left) - 1.0) / 4.0
     if eff_h_len >= 1:
         val += w[20]
@@ -1336,6 +1533,18 @@ def _iridium_reserve_score_plain_specs(
 
     avail_e_d6 = 7.0 + (float(tom_e) if tom_e > 0 else 0.0) + net_e_pos
     total_cost_f = float(total_cost)
+    excess_avail_e = avail_e_d6 - total_cost_f
+    if eff_h_len > 0 and excess_avail_e > 0.0:
+        val += w[111] * excess_avail_e
+    e_deficit = total_cost_f - avail_e_d6
+    if e_deficit > 0.0:
+        val += w[112] * e_deficit
+    if tom_e > 0 and total_cost_f > 7.0:
+        base_def = total_cost_f - 7.0
+        val += w[114] * (float(tom_e) if float(tom_e) < base_def else base_def)
+    raw_e_def = total_cost_f - (7.0 + (float(tom_e) if tom_e > 0 else 0.0))
+    if net_e_pos > 0.0 and raw_e_def > 0.0:
+        val += w[115] * (net_e_pos if net_e_pos < raw_e_def else raw_e_def)
     if days_left == 1:
         if eff_h_len > 3:
             val += w[25] * float(eff_h_len - 3)
@@ -1367,6 +1576,18 @@ def _iridium_reserve_score_plain_specs(
             bf_all.sort(reverse=True)
             val += w[34] * (bf_all[0] + bf_all[1] + bf_all[2] + bf_all[3])
             val += w[35] * bf_all[0]
+    if p_bf_cnt:
+        if p_bf_cnt <= 4:
+            val += w[110] * float(p_bf_sum_int)
+        else:
+            p_bf_all = [
+                sp.bf_float
+                for sp in sorted_specs
+                if sp.bf_pos and sp.cost <= max_first_cost
+            ]
+            p_bf_all.sort(reverse=True)
+            val += w[110] * (p_bf_all[0] + p_bf_all[1] + p_bf_all[2] + p_bf_all[3])
+        val += w[113] * float(p_bf_cnt)
 
     if zero_cost_cnt:
         val += w[36] * float(zero_cost_cnt)
@@ -1386,9 +1607,12 @@ def _iridium_reserve_score_plain_specs(
         val += w[43] * float(scaler_cnt)
 
     max_tag_cnt = 0
+    unique_tags_cnt = 0
     if acc_a or tag_hand_scaler_match is not None or tag_tom_match is not None:
         for ti in range(8):
             cnt = (acc_a >> (6 * ti)) & 0x3F
+            if cnt > 0:
+                unique_tags_cnt += 1
             if cnt > max_tag_cnt:
                 max_tag_cnt = cnt
             b_i = 45 + 4 * ti
@@ -1418,6 +1642,7 @@ def _iridium_reserve_score_plain_specs(
         epic_duels_cnt = (combo_hi >> 30) & 0x1F
         ex_non_schwank_cnt = (combo_hi >> 45) & 0x1F
         fodder_cnt = (combo_hi >> 50) & 0x1F
+        unique_tag_payoff_cnt = (combo_hi >> 55) & 0x1F
 
         if b_flags & 64:
             ex_tag_cnt = (acc_a >> (6 * _EX_TAG_IDX)) & 0x3F
@@ -1486,24 +1711,29 @@ def _iridium_reserve_score_plain_specs(
             rel_tag_cnt = (acc_a >> (6 * _REL_TAG_IDX)) & 0x3F
             if rel_tag_cnt > 0:
                 val += w[103] * float(rel_tag_cnt if rel_tag_cnt < 4 else 4)
+        if (b_flags & 4194304) and max_bg_bf > 0:
+            val += w[106] * float(max_bg_bf if max_bg_bf < 10 else 10)
+        if unique_tag_payoff_cnt > 0 and unique_tags_cnt > 0:
+            val += w[107] * float(unique_tag_payoff_cnt * unique_tags_cnt)
 
-    if eff_h_len:
-        is_d1 = days_left == 1
-        has_slope = day_slope != 0.0
-        i_s = 0
-        while i_s < eff_h_len:
-            sp_i = sorted_specs[i_s]
-            rk = sp_i.slug_rank
-            w_s = 1.0
-            i_s += 1
-            while i_s < eff_h_len and sorted_specs[i_s].slug_rank == rk:
-                w_s += 0.5
-                i_s += 1
-            val += sp_i.w0 * w_s
-            if has_slope:
-                val += (sp_i.w_slope * day_slope) * w_s
-            if is_d1:
-                val += sp_i.w_d1 * w_s
+    if tom_rouladen > 0.0:
+        val += w[77] * tom_rouladen
+        paid_cnt = eff_h_len - zero_cost_cnt
+        if paid_cnt > 0:
+            val += w[78] * (tom_rouladen * float(paid_cnt if paid_cnt < 6 else 6))
+        if days_left == 1:
+            val += w[104] * tom_rouladen
+    if tom_photo > 0.0 and eff_h_len > 0:
+        val += w[105] * (tom_photo * float(eff_h_len if eff_h_len < 8 else 8))
+    if tom_specs and tom_all_tags and scaler_power > 0.0:
+        val += w[108] * (scaler_power if scaler_power < 6.0 else 6.0)
+    if days_left == 1 and unplay_heavy_cnt > 0:
+        truly_unplay_d1 = 0
+        for sp_u in sorted_specs:
+            if sp_u.cost >= 8 and float(sp_u.cost) > avail_e_d6:
+                truly_unplay_d1 += 1
+        if truly_unplay_d1 > 0:
+            val += w[109] * float(truly_unplay_d1)
 
     return val
 
@@ -1884,6 +2114,7 @@ class IridiumAI(OsmiumAI):
     DRAFT_MARGIN = 1.6
     _inline_res_expected: tuple[type, dict, dict] | None = None
     _has_iridium_loop2: bool = True
+    _branch_kayak_photo_target: bool = True
     _reserve_eval_cache = _IRIDIUM_RESERVE_EVAL_CACHE
     _large_reserve_eval_cache = _IRIDIUM_LARGE_RESERVE_CACHE
 
@@ -1907,6 +2138,47 @@ class IridiumAI(OsmiumAI):
         if self._live_game_ref is None or self._live_game_ref() is not game:
             self._iridium_pending_double_pick = None
         OsmiumAI._ensure_live_game(self, game)
+
+    def _rollout_awake_opp_adjustment(
+        self,
+        term_sim: Game,
+        next_sim: Game,
+        player_index: int,
+        awake_opps: int,
+    ) -> float:
+        adj = super()._rollout_awake_opp_adjustment(
+            term_sim, next_sim, player_index, awake_opps
+        )
+        players = term_sim.players
+        for c in players[player_index].played_today:
+            m = c.markers
+            eff_t = (
+                c.definition.title
+                if (not m or "_copied_definition" not in m)
+                else _effective_card_title(c)
+            )
+            if eff_t == "Puerto Rico":
+                adj -= 1.25
+            elif eff_t == "San Juan":
+                t_idx = m.get("target_player_index") if m else None
+                if (
+                    isinstance(t_idx, int)
+                    and t_idx != player_index
+                    and 0 <= t_idx < len(players)
+                    and not players[t_idx].asleep
+                ):
+                    adj -= 1.4
+            elif eff_t == "Cheesy Phone Game":
+                relax_opps = 0
+                for idx in range(len(players)):
+                    if idx != player_index:
+                        for oc in players[idx].played_today:
+                            if "Relax" in oc.tags:
+                                relax_opps += 1
+                                break
+                if relax_opps < 2:
+                    adj += 0.35 * awake_opps
+        return adj
 
     def choose_extra_suitcase_pick(
         self, game: Game, player_index: int, options: Sequence[CardInstance]
@@ -2041,23 +2313,18 @@ class IridiumAI(OsmiumAI):
                 stage1_n = self.DRAFT_STAGE1_SAMPLES
                 stage2_n = self.DRAFT_STAGE2_SAMPLES
                 margin = self.DRAFT_MARGIN
-            elif opps_after > 0:
-                stage1_n = 2
-                stage2_n = 0
-                margin = 0.0
-            elif game.day < DAY_COUNT:
+            elif opps_after > 0 and game.day < DAY_COUNT:
                 stage1_n = 2
                 stage2_n = 0
                 margin = 0.0
             else:
-                # Day 6 Pick 3 with 0 opponents after us: deterministic unless touching Suitcase/Trunk.
                 stage1_n = 2 if has_touch_card else 1
                 stage2_n = 0
                 margin = 0.0
         else:
             draft_beam = 12 if len(live_player.played_today) < 6 else 6
             draft_max_plays = 9 if len(live_player.played_today) < 6 else 5
-            stage1_n = 2 if (has_touch_card or len(live_player.played_today) < 5) else 1
+            stage1_n = 2 if has_touch_card else 1
             stage2_n = 0
             margin = 0.0
 
@@ -3660,8 +3927,29 @@ class IridiumAI(OsmiumAI):
 
             p_next_base = next_base.players[player_index]
             post_end_day_fun = float(p_next_base.fun)
+            loop2_roll_adj = 0.0
+            has_blind_qp = False
+            for c_l2 in term_sim.players[player_index].played_today:
+                m_l2 = c_l2.markers
+                if m_l2:
+                    t_l2 = c_l2.definition.title
+                    if t_l2 == "Poker" and m_l2.get("_blind_poker"):
+                        loop2_roll_adj += 1.25
+                        has_blind_qp = True
+                    elif t_l2 == "Quacks" and m_l2.get("_blind_quacks"):
+                        loop2_roll_adj += 0.15
+                        has_blind_qp = True
+                    bce = m_l2.get("_blind_cutlery_ev")
+                    if bce is not None:
+                        loop2_roll_adj += bce
+                    ra = m_l2.get("_trunk_risk_adj")
+                    if ra:
+                        loop2_roll_adj += ra
+            if has_blind_qp:
+                loop2_roll_adj += self._iridium_loop2_adj(term_sim, player_index)
             end_day_fun = (
                 post_end_day_fun
+                + loop2_roll_adj
                 - 1.35 * gd_cnt
                 - (0.45 * min(awake_opps, 3) if scout_cnt and awake_opps else 0.0)
                 + (
@@ -3949,34 +4237,13 @@ class IridiumAI(OsmiumAI):
                 target_cache = self._reserve_eval_cache
                 max_sz = _OSMIUM_RESERVE_CACHE_MAX
             if nh == 0:
-                sorted_specs_pre: Sequence[_IridiumCardSpec] = ()
+                specs_pre: Sequence[_IridiumCardSpec] = ()
             elif nh == 1:
-                sorted_specs_pre = (spec_by_slug[hand[0].definition.slug],)
-            elif nh == 2:
-                s0 = spec_by_slug[hand[0].definition.slug]
-                s1 = spec_by_slug[hand[1].definition.slug]
-                sorted_specs_pre = (
-                    (s0, s1) if s0.slug_rank <= s1.slug_rank else (s1, s0)
-                )
-            elif nh == 3:
-                s0 = spec_by_slug[hand[0].definition.slug]
-                s1 = spec_by_slug[hand[1].definition.slug]
-                s2 = spec_by_slug[hand[2].definition.slug]
-                if s0.slug_rank > s1.slug_rank:
-                    s0, s1 = s1, s0
-                if s1.slug_rank > s2.slug_rank:
-                    s1, s2 = s2, s1
-                    if s0.slug_rank > s1.slug_rank:
-                        s0, r1_chk = s1, s0
-                        s1 = r1_chk
-                sorted_specs_pre = (s0, s1, s2)
+                specs_pre = (spec_by_slug[hand[0].definition.slug],)
             else:
-                sorted_specs_pre = sorted(
-                    (spec_by_slug[c_h.definition.slug] for c_h in hand),
-                    key=_SLUG_RANK_GETTER,
-                )
+                specs_pre = [spec_by_slug[c_h.definition.slug] for c_h in hand]
             val_pre = _iridium_reserve_score_plain_specs(
-                sorted_specs_pre, tom_specs_pre, days_left
+                specs_pre, tom_specs_pre, days_left
             )
             if len(target_cache) >= max_sz:
                 target_cache.clear()
@@ -4150,28 +4417,8 @@ class IridiumAI(OsmiumAI):
                 else:
                     h_specs = h_specs_built
 
-                if nh <= 1:
-                    sorted_specs: Sequence[_IridiumCardSpec] = h_specs
-                elif nh == 2:
-                    s0, s1 = h_specs[0], h_specs[1]
-                    sorted_specs = (
-                        (s0, s1) if s0.slug_rank <= s1.slug_rank else (s1, s0)
-                    )
-                elif nh == 3:
-                    s0, s1, s2 = h_specs[0], h_specs[1], h_specs[2]
-                    if s0.slug_rank > s1.slug_rank:
-                        s0, s1 = s1, s0
-                    if s1.slug_rank > s2.slug_rank:
-                        s1, s2 = s2, s1
-                        if s0.slug_rank > s1.slug_rank:
-                            s0, r1_chk = s1, s0
-                            s1 = r1_chk
-                    sorted_specs = (s0, s1, s2)
-                else:
-                    sorted_specs = sorted(h_specs, key=_SLUG_RANK_GETTER)
-
                 val_fast = _iridium_reserve_score_plain_specs(
-                    sorted_specs, tom_specs, days_left
+                    h_specs, tom_specs, days_left
                 )
                 if len(target_cache) >= max_sz:
                     target_cache.clear()

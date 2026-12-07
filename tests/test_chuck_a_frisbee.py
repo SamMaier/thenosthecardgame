@@ -46,7 +46,7 @@ class ChuckAFrisbeeTests(unittest.TestCase):
 
                 game.end_day()
 
-                self.assertEqual(game.players[fit_player_index].fun, 0)
+                self.assertEqual(game.players[fit_player_index].fun, 1)
 
     def test_returning_to_hand_does_not_count_as_acquisition_or_trigger_paddleboat(self) -> None:
         game = empty_game()

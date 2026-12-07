@@ -66,6 +66,7 @@ from thenos.ais.hydrogen import (
     _MF_BEFORE_TAG_ADD,
     _MF_CND,
     _MF_GENERIC,
+    _MF_LAST_TAG_MUL2,
     _MF_NEXT_CARD_ADD,
     _MF_NEXT_CARD_MUL,
     _MF_NEXT_TAG_ADD,
@@ -99,6 +100,7 @@ from thenos.ais.hydrogen import (
     _PF_HAS_NEW_AWAKE_OPP,
     _PF_HAS_NEXT_TAG_MOD,
     _PF_HAS_NONADD_FUN_MOD,
+    _PF_HAS_PHOTO_TOM_DAY_FUN,
     _PF_HAS_PICK,
     _PF_HAS_PLAYED_COST_MOD,
     _PF_HAS_PLAYED_IS_TOM,
@@ -155,6 +157,8 @@ from thenos.cards.basic import (
     cities_and_knights_condition_met,
 )
 from thenos.cards.copy_effects import NosShirtBehavior
+from thenos.cards.energy_effects import RouladenBehavior
+from thenos.cards.events import PhotoShootBehavior
 from thenos.cards.exercise import ChuckAFrisbeeBehavior
 from thenos.cards.social import (
     DatesFirstNosBehavior,
@@ -1044,7 +1048,7 @@ def _compute_blocked_tag_mask(
                         )
                     ):
                         blocked |= _MASK_EXERCISE
-                elif mf_k == _MF_GENERIC or mf_k == _MF_CND:
+                elif mf_k == _MF_GENERIC or mf_k == _MF_CND or mf_k == _MF_LAST_TAG_MUL2:
                     return 0xFF
                 cm_k = m.cost_mod_kind
                 if (
@@ -1082,10 +1086,30 @@ def _inline_opp_today_fun(
         if opp_val is None:
             o_sc, _ = terminal_sim.score_played_today_fast(o_i)  # type: ignore[attr-defined]
             opp_val = (players[o_i].fun + o_sc) - baseline[o_i]
+            if p_flags_arr[o_i] & _PF_HAS_PHOTO_TOM_DAY_FUN:
+                for tc in players[o_i].tomorrow_cards:
+                    tm = tc.markers
+                    tc_beh = (
+                        tc.definition.behavior
+                        if (not tm or "_copied_definition" not in tm)
+                        else tc.effective_behavior
+                    )
+                    if type(tc_beh) is PhotoShootBehavior and opp_val <= 10:
+                        opp_val *= 2
             ctx_dict[ot_key] = opp_val
     else:
         o_sc, _ = terminal_sim.score_played_today_fast(o_i)  # type: ignore[attr-defined]
         opp_val = (players[o_i].fun + o_sc) - baseline[o_i]
+        if p_flags_arr[o_i] & _PF_HAS_PHOTO_TOM_DAY_FUN:
+            for tc in players[o_i].tomorrow_cards:
+                tm = tc.markers
+                tc_beh = (
+                    tc.definition.behavior
+                    if (not tm or "_copied_definition" not in tm)
+                    else tc.effective_behavior
+                )
+                if type(tc_beh) is PhotoShootBehavior and opp_val <= 10:
+                    opp_val *= 2
     opp_fun_local[o_i] = opp_val
     return opp_val
 
@@ -1605,6 +1629,7 @@ def _init_cont_special_masks() -> None:
                 "dates-first-nos",
                 "cities-and-knights",
                 "epic-prank",
+                "rouladen",
             )
         )
         | _OSMIUM_NEUTRAL3_MSET_MASK
@@ -3043,7 +3068,6 @@ def _build_asleep_next_tomorrow(
 ) -> list[CardInstance]:
     """Project `tomorrow_cards` surviving today when choosing asleep in Suitcase."""
     today_fun = _player_projected_today_fun(game, player_index)
-    max_opp_today_fun: int | None = None
     next_tom: list[CardInstance] = []
     for c in live_player.played_today:
         eff_t = _effective_card_title(c)
@@ -3056,18 +3080,8 @@ def _build_asleep_next_tomorrow(
             continue
         if eff_t == "Date's First Nos" and today_fun < 2:
             continue
-        if eff_t == "Rouladen":
-            if max_opp_today_fun is None:
-                max_opp_today_fun = max(
-                    (
-                        _player_projected_today_fun(game, o_i)
-                        for o_i in range(len(game.players))
-                        if o_i != player_index
-                    ),
-                    default=today_fun,
-                )
-            if today_fun < max_opp_today_fun:
-                continue
+        if eff_t == "Rouladen" and today_fun < 6:
+            continue
         elif eff_t == "Epic Prank":
             t_idx = (
                 c.markers.get("target_player_index")
@@ -4613,6 +4627,7 @@ class OsmiumAI(HydrogenAI):
     DRAFT_SAMPLES = 3
     _inline_res_expected: tuple[type, dict, dict] | None = None
     _has_iridium_loop2: bool = False
+    _branch_kayak_photo_target: bool = False
     _reserve_eval_cache = _OSMIUM_RESERVE_EVAL_CACHE
     _large_reserve_eval_cache = _OSMIUM_LARGE_RESERVE_CACHE
 
@@ -5274,6 +5289,24 @@ class OsmiumAI(HydrogenAI):
                 solo_bonus_total = 0
                 is_canon_eval = terminal_sim._all_canonical_defs  # type: ignore[attr-defined]
                 meta_by_slug = _HYDROGEN_META_BY_SLUG
+                photo_delta = 0
+                if pf & _PF_HAS_PHOTO_TOM_DAY_FUN:
+                    orig_day_fun = my_fun_today
+                    for tc in player.tomorrow_cards:
+                        tm = tc.markers
+                        uncopied_t = not tm or "_copied_definition" not in tm
+                        tc_beh = (
+                            meta_by_slug[tc.definition.slug].beh
+                            if (uncopied_t and is_canon_eval)
+                            else (
+                                tc.definition.behavior
+                                if uncopied_t
+                                else tc.effective_behavior
+                            )
+                        )
+                        if type(tc_beh) is PhotoShootBehavior and my_fun_today <= 10:
+                            my_fun_today *= 2
+                    photo_delta = my_fun_today - orig_day_fun
                 for c in played_today:
                     cm = c.markers
                     uncopied = not cm or "_copied_definition" not in cm
@@ -5340,6 +5373,12 @@ class OsmiumAI(HydrogenAI):
                                     dropped_tom_ids = {id(c)}
                                 else:
                                     dropped_tom_ids.add(id(c))
+                    elif b_type is RouladenBehavior:
+                        if my_fun_today < 6:
+                            if dropped_tom_ids is None:
+                                dropped_tom_ids = {id(c)}
+                            else:
+                                dropped_tom_ids.add(id(c))
                     elif b_type is SoloBehavior:
                         if opp_fun_local is None:
                             opp_fun_local = [None, None, None, None]
@@ -5392,7 +5431,9 @@ class OsmiumAI(HydrogenAI):
                         tc for tc in next_tomorrow_cards if id(tc) not in dropped_tom_ids
                     ]
                 my_day_fun_pre = float(my_fun_today)
-                today_total_fun = float(player.fun + scored_today + solo_bonus_total)
+                today_total_fun = float(
+                    player.fun + scored_today + photo_delta + solo_bonus_total
+                )
             finally:
                 terminal_sim._fun_at_start_of_scoring = prev_scores
         elif needs_full_end_day:
@@ -5527,7 +5568,7 @@ class OsmiumAI(HydrogenAI):
                         if idx != player_index
                     ):
                         today_total_fun -= (
-                            4.5 if played_len <= 3 else 2.4
+                            3.6 if played_len <= 3 else 1.9
                         )
                 elif eff_title == "Play With the Kids":
                     if played_len <= 4 and all(
@@ -6112,7 +6153,7 @@ class OsmiumAI(HydrogenAI):
                 if idx != player_index
             ):
                 if ftp_cnt:
-                    adj -= float(ftp_cnt) * (4.5 if played_len <= 3 else 2.4)
+                    adj -= float(ftp_cnt) * (3.6 if played_len <= 3 else 1.9)
                 if pwtk_cnt:
                     adj -= float(pwtk_cnt) * (4.5 if played_len <= 3 else 2.4)
         adj += _awake_opp_new_cards_adjustment(
@@ -6843,11 +6884,16 @@ class OsmiumAI(HydrogenAI):
                 else known_cost
             )
             max_spend = max(0, player.energy - cost)
-            if max_spend >= 2:
+            has_tom_photo = self._branch_kayak_photo_target and any(
+                _effective_card_title(tc) == "Photo Shoot"
+                for tc in player.tomorrow_cards
+            )
+            if max_spend >= 2 or (has_tom_photo and max_spend >= 1):
                 spends = [0, max_spend]
                 if max_spend >= 4:
                     spends.append(max_spend // 2)
-                for sp in spends:
+
+                def _play_kayak(sp: int) -> Game | None:
                     child = _hydrogen_copy_game_for_play(state, player_index)
                     child.ais = [_OsmiumOverrideEvalAI(spend_override=sp)] * 4
                     try:
@@ -6873,11 +6919,33 @@ class OsmiumAI(HydrogenAI):
                             )
                         else:
                             child._root_played_len = root_plen  # type: ignore[attr-defined]
-                        branches.append(child)
+                        return child
                     except Exception:
-                        pass
+                        return None
                     finally:
                         child.ais = _HYDROGEN_SIM_AIS
+
+                child_0: Game | None = None
+                child_max: Game | None = None
+                for sp in spends:
+                    child = _play_kayak(sp)
+                    if child is not None:
+                        branches.append(child)
+                        if sp == 0:
+                            child_0 = child
+                        elif sp == max_spend:
+                            child_max = child
+                if has_tom_photo and max_spend >= 2 and child_0 is not None and child_max is not None:
+                    cur_df_0 = _current_day_fun_est(child_0, player_index)
+                    cur_df_max = _current_day_fun_est(child_max, player_index)
+                    if cur_df_0 < 10.0 < cur_df_max:
+                        slope = (cur_df_max - cur_df_0) / max_spend
+                        if slope > 0.0:
+                            target_sp = int((10.0 - cur_df_0) // slope)
+                            if 0 < target_sp < max_spend and target_sp not in spends:
+                                child_t = _play_kayak(target_sp)
+                                if child_t is not None:
+                                    branches.append(child_t)
                 if branches:
                     return branches
 

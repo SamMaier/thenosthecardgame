@@ -27,6 +27,7 @@ from thenos.ais import (
     IridiumbrainAI,
     OsmiumAI,
 )
+from thenos.ais.hydrogen import _PF_HAS_COMPLEX_END_DAY, _hydrogen_copy_game
 import thenos.ais.iridium as iridium_mod
 from thenos.ais.iridium import (
     _IRIDIUM_INFO_EARLY_TITLES,
@@ -34,6 +35,7 @@ from thenos.ais.iridium import (
     _IRIDIUM_RESERVE_EVAL_CACHE,
     _IRIDIUM_SPEC_BY_SLUG,
     _ensure_iridium_caches,
+    _extract_iridium_features,
     _iridium_card_day_prior,
     _iridium_feature_dim,
     _iridium_marginal_bomb_denial,
@@ -45,6 +47,7 @@ from thenos.ais.osmium import (
     _OSMIUM_LARGE_RESERVE_CACHE,
     _OSMIUM_RESERVE_EVAL_CACHE,
     _OSMIUM_SPEC_BY_SLUG,
+    _current_day_fun_est,
 )
 from thenos.cards import make_card
 from thenos.cards.base import CardBehavior, CardDefinition, CardInstance
@@ -211,6 +214,8 @@ class IridiumAITests(unittest.TestCase):
 
         orig_w = list(iridium_mod._IRIDIUM_WEIGHTS)
         try:
+            with self.assertRaises(ValueError):
+                iridium_mod.set_iridium_weights([])
             iridium_mod.set_iridium_weights(None)
             spec = _OSMIUM_SPEC_BY_SLUG["waterski"]
             self.assertAlmostEqual(
@@ -557,6 +562,251 @@ class IridiumAITests(unittest.TestCase):
             return ns_pick, sc_pick, cnd_pick, pr_pick, qk_opt
 
         self.assertEqual(snap_overrides(1), snap_overrides(777777))
+
+    def test_inline_photo_shoot_rouladen_euchre_awards_parity(self) -> None:
+        _ensure_iridium_caches()
+        ai = IridiumAI(random.Random(101))
+        osm = OsmiumAI(random.Random(102))
+
+        # 1) Euchre Awards Ceremony fast scoring parity (0, 1, 2+ Board Games + Work Call / Bring a Friend).
+        euchre_cases = [
+            ["euchre-awards-ceremony"],
+            ["euchre", "euchre-awards-ceremony"],
+            ["solo", "euchre", "euchre-awards-ceremony"],
+            ["euchre", "work-call", "euchre-awards-ceremony"],
+            ["bring-a-friend", "euchre", "euchre-awards-ceremony"],
+        ]
+        for slugs in euchre_cases:
+            g = _iridium_game(seed=200)
+            g.day = 3
+            g._is_setup = True
+            g.players[0].played_today = [make_card(s) for s in slugs]
+            g._sync_played_today_tags(g.players[0])
+            g.trunk = [make_card("bubly") for _ in range(8)]
+            sim = _hydrogen_copy_game(g)
+            fast_score, _ = sim.score_played_today_fast(0)  # type: ignore[attr-defined]
+            ref_score = sum(g.card_fun(0, c) for c in g.players[0].played_today)
+            self.assertEqual(fast_score, ref_score, msg=f"Mismatch for {slugs}")
+
+        # 2) Rouladen Tomorrow -1 energy cost reduction floored at 0.
+        g_cost = _iridium_game(seed=201)
+        g_cost.day = 3
+        g_cost._is_setup = True
+        roul_tom = make_card("rouladen")
+        roul_tom.is_tomorrow = True
+        g_cost.players[0].tomorrow_cards = [roul_tom]
+        test_hand = [
+            make_card("bubly"),
+            make_card("quacks"),
+            make_card("newfangled-tres-fute"),
+            make_card("euchre-tournament"),
+        ]
+        g_cost.players[0].hand = test_hand
+        sim_cost = _hydrogen_copy_game(g_cost)
+        for hc, sc in zip(test_hand, sim_cost.players[0].hand):
+            self.assertEqual(sim_cost.energy_cost(0, sc), g_cost.energy_cost(0, hc))
+
+        # 3) Inline end-day parity for Photo Shoot (single/double, <=10, >10, neg),
+        # Rouladen (<6 / >=6, with Photo Shoot & opponent ahead), Solo + opp Photo Shoot, and Nos Shirt + Photo Shoot.
+        def check_end_day_parity(
+            day: int,
+            p0_played_slugs: list[str],
+            p0_tom_slugs: list[str],
+            p1_played_slugs: list[str],
+            p1_tom_slugs: list[str],
+            *,
+            p0_hand_slugs: list[str] = (),
+        ) -> tuple[int, int]:
+            g = _iridium_game(seed=300 + day)
+            g.day = day
+            g._is_setup = True
+            for pi in range(4):
+                g.players[pi].asleep = True
+                g.players[pi].fun = 0
+            g._fun_at_start_of_day = [0, 0, 0, 0]
+            g.trunk = [make_card("bubly") for _ in range(16)]
+            g.players[0].hand = [make_card(s) for s in p0_hand_slugs]
+            g.players[0].played_today = [make_card(s) for s in p0_played_slugs]
+            g._sync_played_today_tags(g.players[0])
+            for s in p0_tom_slugs:
+                tc = make_card(s)
+                tc.is_tomorrow = True
+                g.players[0].tomorrow_cards.append(tc)
+            g.players[1].played_today = [make_card(s) for s in p1_played_slugs]
+            g._sync_played_today_tags(g.players[1])
+            for s in p1_tom_slugs:
+                tc = make_card(s)
+                tc.is_tomorrow = True
+                g.players[1].tomorrow_cards.append(tc)
+
+            sim = _hydrogen_copy_game(g)
+            sim._fun_at_start_of_day = (0, 0, 0, 0)  # type: ignore[attr-defined]
+            sim_fb = _hydrogen_copy_game(g)
+            sim_fb._fun_at_start_of_day = (0, 0, 0, 0)  # type: ignore[attr-defined]
+            sim_fb._p_flags[0] |= _PF_HAS_COMPLEX_END_DAY  # type: ignore[attr-defined]
+            val_osm = osm._evaluate_terminal_day(sim, 0, turns_from_root=1, root_skipped_turns=0)
+            val_osm_fb = osm._evaluate_terminal_day(sim_fb, 0, turns_from_root=1, root_skipped_turns=0)
+            val_iri = ai._evaluate_terminal_day(sim, 0, turns_from_root=1, root_skipped_turns=0)
+            self.assertAlmostEqual(val_osm, val_osm_fb, places=7)
+
+            g.end_day()
+            ref_fun = g.players[0].fun
+            if day == DAYS_PER_GAME:
+                self.assertAlmostEqual(val_osm, float(ref_fun), places=7)
+                self.assertAlmostEqual(val_iri, float(ref_fun), places=7)
+            else:
+                g_after_sim = _hydrogen_copy_game(g)
+                dl = DAYS_PER_GAME - day
+                v_osm_after = osm._evaluate_tomorrow_and_reserve_fast(
+                    g_after_sim, 0, g_after_sim.players[0].tomorrow_cards, days_left=dl
+                )
+                v_iri_after = ai._evaluate_tomorrow_and_reserve_fast(
+                    g_after_sim, 0, g_after_sim.players[0].tomorrow_cards, days_left=dl
+                )
+                ftb_osm = osm._first_to_bed_value(sim, 0)
+                ftb_iri = ai._first_to_bed_value(sim, 0)
+                self.assertAlmostEqual(val_osm - ftb_osm, float(ref_fun) + v_osm_after, places=7)
+                self.assertAlmostEqual(val_iri - ftb_iri, float(ref_fun) + v_iri_after, places=7)
+            return ref_fun, len(g.players[0].tomorrow_cards)
+
+        self.assertEqual(check_end_day_parity(DAYS_PER_GAME, ["euchre", "euchre"], ["photo-shoot"], [], []), (8, 0))
+        self.assertEqual(check_end_day_parity(DAYS_PER_GAME, ["euchre", "euchre", "euchre", "euchre-tournament"], ["photo-shoot"], [], []), (11, 0))
+        self.assertEqual(check_end_day_parity(DAYS_PER_GAME, ["work-call"], ["photo-shoot"], [], []), (-8, 0))
+        self.assertEqual(check_end_day_parity(DAYS_PER_GAME, ["euchre", "euchre"], ["photo-shoot", "photo-shoot"], [], []), (16, 0))
+        self.assertEqual(check_end_day_parity(DAYS_PER_GAME, ["euchre", "euchre", "euchre"], ["photo-shoot", "photo-shoot"], [], []), (12, 0))
+        self.assertEqual(check_end_day_parity(3, ["rouladen", "beaver-burgers"], [], [], []), (5, 0))
+        self.assertEqual(check_end_day_parity(3, ["rouladen", "agricola"], [], ["wakeboard"], []), (6, 1))
+        self.assertEqual(check_end_day_parity(3, ["rouladen", "euchre"], ["photo-shoot"], ["euchre"], []), (4, 0))
+        self.assertEqual(check_end_day_parity(3, ["rouladen", "solo"], ["photo-shoot"], ["wakeboard"], []), (6, 1))
+        self.assertEqual(check_end_day_parity(3, ["rouladen", "euchre", "euchre", "nos-shirt"], ["photo-shoot"], ["euchre", "euchre", "euchre"], [], p0_hand_slugs=["bubly"]), (8, 1))
+        self.assertEqual(check_end_day_parity(DAYS_PER_GAME, ["solo", "euchre"], ["photo-shoot"], ["solo", "euchre"], ["photo-shoot"]), (13, 0))
+        self.assertEqual(check_end_day_parity(DAYS_PER_GAME, ["solo", "euchre"], ["photo-shoot"], ["euchre", "euchre", "euchre"], ["photo-shoot"]), (10, 0))
+
+    def test_iridium_v_theta_new_features_and_unsorted_parity(self) -> None:
+        _ensure_iridium_caches()
+        ai = IridiumAI(random.Random(404))
+        slugs = [
+            "adventure-race",
+            "colouring",
+            "euchre-awards-ceremony",
+            "euchre",
+            "adventure-race",
+            "newfangled-tres-fute",
+            "euchre",
+            "bubly",
+        ]
+        for dl in (1, 2, 3, 4, 5):
+            g = _iridium_game(seed=500 + dl)
+            g.day = DAYS_PER_GAME - dl
+            g._is_setup = True
+            hand = [make_card(s) for s in slugs]
+            random.Random(700 + dl).shuffle(hand)
+            g.players[0].hand = hand
+            tom_r = make_card("rouladen")
+            tom_p = make_card("photo-shoot")
+            tom_r.is_tomorrow = True
+            tom_p.is_tomorrow = True
+            toms = [tom_r, tom_p]
+
+            feats, _ = _extract_iridium_features(g, 0, toms, days_left=dl)
+            feat_idx = {idx for idx, _ in feats}
+            self.assertTrue(
+                {77, 78, 105, 106, 107, 110, 112, 113, 114}.issubset(feat_idx)
+            )
+            if dl >= 2:
+                self.assertTrue(any(116 <= i < 232 for i in feat_idx))
+            if dl == 1:
+                self.assertIn(104, feat_idx)
+                self.assertIn(109, feat_idx)
+                self.assertTrue(any(232 <= i < 348 for i in feat_idx))
+
+            v_feat = _iridium_reserve_score(g, 0, toms, dl)
+            sim = _hydrogen_copy_game(g)
+            ai._reserve_eval_cache.clear()
+            v_fast_cold = ai._evaluate_tomorrow_and_reserve_fast(sim, 0, toms, days_left=dl)
+            v_fast_warm = ai._evaluate_tomorrow_and_reserve_fast(sim, 0, toms, days_left=dl)
+            h_specs = [_IRIDIUM_SPEC_BY_SLUG[c.definition.slug] for c in hand]
+            t_specs = [_IRIDIUM_SPEC_BY_SLUG[c.definition.slug] for c in toms]
+            v_plain = _iridium_reserve_score_plain_specs(h_specs, t_specs, dl)
+
+            self.assertAlmostEqual(v_feat, v_fast_cold, places=9)
+            self.assertAlmostEqual(v_feat, v_fast_warm, places=9)
+            self.assertAlmostEqual(v_feat, v_plain, places=9)
+
+        for dl in (1, 3):
+            for extra_slugs, req_feats in (
+                (["euchre", "newfangled-tres-fute"], {111}),
+                (["euchre", "euchre", "euchre", "euchre", "butter-tarts"], {112, 115}),
+            ):
+                g_sub = _iridium_game(seed=600 + dl + len(extra_slugs))
+                g_sub.day = DAYS_PER_GAME - dl
+                g_sub._is_setup = True
+                sub_hand = [make_card(s) for s in extra_slugs]
+                g_sub.players[0].hand = sub_hand
+                feats_s, _ = _extract_iridium_features(g_sub, 0, [], days_left=dl)
+                self.assertTrue(req_feats.issubset({idx for idx, _ in feats_s}))
+
+                v_feat_s = _iridium_reserve_score(g_sub, 0, [], dl)
+                sim_s = _hydrogen_copy_game(g_sub)
+                ai._reserve_eval_cache.clear()
+                v_fast_s_cold = ai._evaluate_tomorrow_and_reserve_fast(sim_s, 0, [], days_left=dl)
+                v_fast_s_warm = ai._evaluate_tomorrow_and_reserve_fast(sim_s, 0, [], days_left=dl)
+                h_specs_s = [_IRIDIUM_SPEC_BY_SLUG[c.definition.slug] for c in sub_hand]
+                v_plain_s = _iridium_reserve_score_plain_specs(h_specs_s, [], dl)
+
+                self.assertAlmostEqual(v_feat_s, v_fast_s_cold, places=9)
+                self.assertAlmostEqual(v_feat_s, v_fast_s_warm, places=9)
+                self.assertAlmostEqual(v_feat_s, v_plain_s, places=9)
+
+    def test_loop2_rollout_and_kayak_photo_branch(self) -> None:
+        _ensure_iridium_caches()
+        ai = IridiumAI(random.Random(606))
+        osm = OsmiumAI(random.Random(607))
+
+        g_l2 = _iridium_game(seed=620)
+        g_l2.day = 4
+        g_l2._is_setup = True
+        g_l2.trunk = [make_card("euchre" if i % 2 == 0 else "solo") for i in range(18)]
+        g_l2.discard = [make_card("bubly") for _ in range(6)]
+        g_l2.suitcase = [make_card("bohnanza") for _ in range(4)]
+        c_poker = make_card("poker")
+        c_quacks = make_card("quacks")
+        c_cutlery = make_card("assorted-cutlery")
+        c_cutlery.markers["_blind_cutlery_ev"] = 2.0
+        c_cutlery.markers["_trunk_risk_adj"] = -0.5
+        g_l2.players[0].played_today = [c_poker, c_quacks, c_cutlery]
+        sim_l2_clean = _hydrogen_copy_game(g_l2)
+        c_poker.markers["_blind_poker"] = True
+        c_quacks.markers["_blind_quacks"] = True
+        sim_l2_blind = _hydrogen_copy_game(g_l2)
+        loop2_adj = ai._iridium_loop2_adj(sim_l2_blind, 0)
+        self.assertIsInstance(loop2_adj, float)
+        g_l2.players[0].played_today[0].markers.clear()
+        g_l2.players[0].played_today[1].markers.clear()
+        sim_base = _hydrogen_copy_game(g_l2)
+        _, b_clean = ai._refine_with_next_day_rollout(
+            sim_base, 0, {0: (10.0, sim_l2_clean), 1: (10.5, sim_l2_blind)}, 10.5
+        )
+        self.assertEqual(c_cutlery.markers.get("_blind_cutlery_ev"), 2.0)
+        self.assertIsInstance(b_clean, float)
+
+        g_kp = _iridium_game(seed=630)
+        g_kp.day = 4
+        g_kp._is_setup = True
+        g_kp.trunk = [make_card("bubly") for _ in range(12)]
+        ps_tom = make_card("photo-shoot")
+        ps_tom.is_tomorrow = True
+        g_kp.players[0].tomorrow_cards = [ps_tom]
+        g_kp.players[0].played_today = [make_card("work-call")]
+        g_kp.players[0].energy = 10
+        g_kp.players[0].hand = [make_card("kayak")]
+        sim_kp = _hydrogen_copy_game(g_kp)
+        osm_branches = osm._simulate_play_branches(sim_kp, 0, 0, None)
+        iri_branches = ai._simulate_play_branches(sim_kp, 0, 0, None)
+        osm_spends = {b.players[0].played_today[-1].markers.get("energy_cubes", 0) for b in osm_branches}
+        iri_spends = {b.players[0].played_today[-1].markers.get("energy_cubes", 0): _current_day_fun_est(b, 0) for b in iri_branches}
+        self.assertNotIn(5, osm_spends)
+        self.assertEqual(iri_spends.get(5), 10.0)
 
 
 if __name__ == "__main__":

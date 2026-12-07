@@ -1,114 +1,261 @@
 Title,Tags,Cost,Effect,Flavor text
 7 WONDERS,BOARDGAME,2,"(fun)
 If you you played more (BOARDGAME_card) than both neighbours at END OF DAY, +(fun)(fun)(fun)(fun)",I hope nobody notices I'm the only one going for science...
-AGRICOLA,BOARDGAME,5,"(fun)(fun)(fun)
-(fun)(fun)(fun)",The closest we get to farming
-AZUL,BOARDGAME,3,(fun)(fun)(fun)(fun),Arts and crafts meets cutthroat strategy
-BOHNANZA,BOARDGAME,2,"You may trash any (before)(card) for +(fun)(fun)(fun). These cards no longer have effects or score (fun)
-(cubes)",I'm drowning in future considerations
-CARCASSONNE,BOARDGAME,2,"(fun)
-If the adjacent (before)(card)(after) are both (BOARDGAME_card), +(fun)(fun)(fun)(fun)",No points for longest road?
-CITIES AND KNIGHTS,BOARDGAME,3,"(fun)(fun)(fun)
-If by END OF DAY you've played 3 of one tag, and 2 of another, pick 2 (suitcase)","Don't trade with him, he's winning!"
-DOMINION,BOARDGAME,3,"(fun)(fun)
-Pick (suitcase)","With my village, I'll play two markets, and then I'll play another village, then another market, then a smithy, then another village..."
-DUMBED DOWN SETTLERS,BOARDGAME,3,(fun)(fun)(fun)(fun),"While we're at it, let's remove the robber and development cards"
-ISTANBUL,BOARDGAME,3,Discard any number of cards. (energy)(energy) for each card discarded,Gotta dump this load at the Large Market
-NEWFANGLED TRÈS FUTÉ,BOARDGAME,3,"(fun)
-+(fun) for each unique tag you played by END OF DAY","So, your teal dice can convert to foxes, or you can reroll them for a yellow-white combo"
-POKER,BOARDGAME,2,"(fun)
-Say a card tag, then reveal and discard 1 (trunk). If that card had the tag, +(fun)(fun)(fun)(fun)",I'm all in
-PUERTO RICO,BOARDGAME,4,"(fun)(fun)(fun)
-Place 1 (cubes) on (suitcase). If the marked card remains by END OF DAY, +(fun)(fun)(fun)
-Must be your 1st card today","Oof, stuck with prospector"
-QUACKS,BOARDGAME,1,"Reveal and discard (trunk), stopping any time. +(fun)(fun) for each card. If an (OUTDOORS_card) is revealed, this card scores 0
-(cubes)",Surely I won't pull another white one this time
-RISK,BOARDGAME,7,"(fun)(fun)(fun)(fun)
-(fun)(fun)(fun)(fun)",Don't let him get Australia!
-SAN JUAN,BOARDGAME,3,"(fun)(fun)
-Choose a player who has 2 or fewer cards played. If they do not play a (BOARDGAME_card) today, +(fun)(fun)(fun)
-(cubes)",zHope I can snag a Guild Hall
-SOLO,BOARDGAME,3,"(fun)(fun)(fun)
-After END OF DAY, if you scored the most (fun) today (including ties), score this card again.",zEuchre but I can actually play on the same team as my spouse
-SPLENDOR,BOARDGAME,1,(fun)(fun),zWho doesn't love jewels?
-TERRA MYSTICA,BOARDGAME,6,"(fun)(fun)(fun)(fun)
-(fun)(fun)(fun)",Remember - this isn't Settlers - buildings are not worth points
-THE CREW,BOARDGAME,1,"(fun)
-If at least half of your opponents have played a (BOARDGAME_card) already today, +(fun)(fun)
-(cubes)","I don't want to tabletalk, but..."
-TREKKING THROUGH HISTORY,BOARDGAME,2,(before)(BOARDGAME_card)(after) score +(fun)(fun),I'm not even going to look - all the good cards are going to be gone before I can go again
-TRÈS FUTÉ,BOARDGAME,0,(fun),You left us all junk!
-WINGSPAN,BOARDGAME,2,"(fun)
-Score (fun) for this card immediately, and score again as normal at END OF DAY","Common Raven + Killdeer in my starting hand, do we even need to play this out?"
-CIVILIZATION THE BOARDGAME,"BOARDGAME, INDOORS",10,"(fun)(fun)(fun)(fun)(fun)
-(fun)(fun)(fun)(fun)(fun)
-(fun)(fun)(fun)(fun)",It's no Campaign for North Africa
-EPIC DUELS,"BOARDGAME, INDOORS",2,"(fun)(fun)
-You may play as many cards as you wish this turn, paying and resolving effects as normal","Oh no, Darth Maul has 10 cards"
-EUCHRE,"BOARDGAME, INDOORS",2,"(fun)(fun)
-(SOCIAL_card)(after) score +(fun)","""Lose the lead as fast as you can"" - Gord "
-EUCHRE TOURNAMENT,"BOARDGAME, INDOORS",6,"(fun)(fun)(fun)(fun)(fun)
-Draw 4 (trunk)
-Discard 4 cards from your hand","""Some say it is the pinnacle of card playing"" - Scott"
-FIT TO PRINT,"BOARDGAME, INDOORS",2,"If you have played the most (card) by END OF DAY (including ties), +(fun)(fun)(fun)(fun)(fun)",Your green articles are touching
-FORCED FAMILY FUN,"BOARDGAME, INDOORS",2,Your next (BOARDGAME_card) costs half (energy) (rounded down),"If you play this card during an actual FFF, you get to choose what the fam is playing next"
-SCRABBLE,"BOARDGAME, OUTDOORS",3,"(fun)(fun)(fun)
-Discard any number of cards, then pick that many (suitcase)","Wo or woah? ""I don't think the horse would care how it's spelled"" - Grandma"
-BEND THE RULES,"BOARDGAME, SOCIAL",2,(BOARDGAME_card)(after) cost -(energy)(energy),"Oh, we've always played this way at my house"
-PLAY WITH THE KIDS,EXERCISE,4,"(fun)(fun)(fun)
-If you have played the most (card) by END OF DAY (including ties), +(fun)(fun)(fun)(fun)(fun)","""Are you the star player on the team?""
-""No, I am the team"" - Ben"
-STRETCH,EXERCISE,1,(EXERCISE_card)(after) score +(fun)(fun),This is as far as I can reach
-WRESTLE THE KIDS,EXERCISE,5,"(fun)
-+(fun) for each (card) in your hand at END OF DAY","Probably ending in tears, but fun while it lasted"
-ZUMBA,EXERCISE,4,"(fun)
-TOMORROW: (energy)(energy)(energy)(energy)",If only we had 15 Dance Dance Revolution mats
-SKI BOAT,"EXERCISE, ITEM, OUTDOORS",2,Reveal (trunk) until an (EXERCISE_card) is shown. Add it to your hand and re-place the rest on (trunk) in any order,Bust Out Another Thousand
+ADDRESS THE FOOD,"FOOD, SOCIAL",2,"Pick a (FOOD_card) from (suitcase), then immediately play it for free","If you use the word ""gourmet"", it means it's better"
 ADVENTURE RACE,"EXERCISE, OUTDOORS",12,"(fun)(fun)(fun)(fun)(fun)(fun)
 (fun)(fun)(fun)(fun)(fun)(fun)
 (fun)(fun)(fun)(fun)(fun)(fun)",Should we sign up for the 24-hour one next year?
+AFTER DINNER ENTERTAINMENT,SOCIAL,2,"If you have played a (before)(FOOD_card), your next (EXERCISE_card)(after) scores double points","""But where, where do they make balloons?"" - Matt, Marc-André"
+AFTERNOON COFFEE,FOOD,1,"(energy)(energy)(energy)
+Must be your 3rd or later card today",Gotta make bringing that coffee machine worth it!
+AGRICOLA,BOARDGAME,5,"(fun)(fun)(fun)
+(fun)(fun)(fun)",The closest we get to farming
+ASSORTED CUTLERY,ITEM,1,"Play the top card of (trunk) for free, ignoring any restrictions",Does anyone have any extra spoons? Our cottage has 4
+AUNTERVIEW,SOCIAL,2,"(fun)
+TOMORROW: (SOCIAL_card) score +(fun)(fun)",So... Any girls you're interested in?
+AZUL,BOARDGAME,3,(fun)(fun)(fun)(fun),Arts and crafts meets cutthroat strategy
+BEACH CONVERSATION,"SOCIAL, OUTDOORS",2,"(fun)(fun)
+If the last (before)(card) was (OUTDOORS_card), (energy)(energy)","""Ron looks too much like a Russian mobster. Too much money, not enough style."" - Gord"
 BEACH VOLLEYBALL,"EXERCISE, OUTDOORS",4,"(fun)(fun)(fun)(fun)
 If your next (card) is (INDOORS_card), (energy)(energy)",Are you a woman of childbearing age?
+BEAVER BURGERS,FOOD,3,"(fun)(fun)(fun)(fun)(fun)
+(card)(after) cost +(energy)",Friendship is: calling your buddy when taking your pregnant wife to the hospital to let him claim your roadkill
+BEND THE RULES,"BOARDGAME, SOCIAL",2,(BOARDGAME_card)(after) cost -(energy)(energy),"Oh, we've always played this way at my house"
+BOAT RIDE,"RELAX, OUTDOORS",2,"(fun)(fun)
+Your next (ITEM_card) is free","""Is this even our boat?""- Darcy"
+BOHNANZA,BOARDGAME,2,"You may trash any (before)(card) for +(fun)(fun)(fun). These cards no longer have effects or score (fun)
+(cubes)",I'm drowning in future considerations
+BOOBY PRIZE,ITEM,0,Draw (trunk),"It was your partner's fault, really"
+BOUGIE COFFEE MACHINE,"FOOD, ITEM, INDOORS",4,"Draw 3 (trunk), playing any drawn (FOOD_card) for free, ignoring any restrictions","I'll take a venti nonfat, sugar free vanilla, caramel macchiato quad shot, with whipped cream and 3 Splenda"
+BRACELET MAKING,"RELAX, SOCIAL",3,"(fun)
+Your next (SOCIAL_card) scores +(fun)(fun)(fun)(fun)",It is mandatory to drop the bucket of beads at least once
+BRING A FRIEND,SOCIAL,1,(card)(after) cost double (energy) and score double (fun),"""This has got to be the most competitive family I've ever seen!"" Marc-André"
+BUBLY,FOOD,0,"If any (before)(card) has given you (energy), +(fun)(fun)","Really, you bought lime?"
+BUG SPRAY,"ITEM, OUTDOORS",1,(OUTDOORS_card)(after) score +(fun),"""I would rather ingest deet and live a short, bug-free life"" - Jorja"
+BUTTER TARTS,FOOD,4,Double your current (energy),Never disappoints
+CALZONES,FOOD,3,"(fun)(fun)
+(energy)(energy)(energy)
+TOMORROW: (EXERCISE_card) cost +(energy)","The winner of ""fave meal"" of 2009"
+CAMP CROSSROADS DESSERT,FOOD,1,(energy) for each (before)(EXERCISE_card),An all-time classic
+CAMPFIRE,"SOCIAL, OUTDOORS",2,"+(fun)(fun) for each ""TOMORROW"" card you have today (played yesterday)",Has anyone tried doing spider würstchen?
 CANOE,"EXERCISE, OUTDOORS",3,"(fun)(fun)(fun)
 Your next (ITEM_card)(after) scores +(fun) equal to its written (energy) cost",Do you even know how to J-stroke?
+CARCASSONNE,BOARDGAME,2,"(fun)
+If the adjacent (before)(card)(after) are both (BOARDGAME_card), +(fun)(fun)(fun)(fun)",No points for longest road?
+CHALK ART,"RELAX, OUTDOORS",0,(fun),Hopefully this artwork can avoid defacement by the geese
+CHARCUTERIE,FOOD,2,"(fun)(fun)
+(energy)",zThis cheese smells like Chris' socks after a triathlon
+CHEAP RED,FOOD,2,"(fun)(fun)
+Your next (FOOD_card) scores +(fun)(fun)","Diesel with notes of dirt, in a bad way"
+CHEAP WHITE,FOOD,2,(fun)(fun)(fun),"Was this bottle corked? No, that's just how it tastes"
+CHEESY PHONE GAME,RELAX,1,"(fun)
+If at least half of your opponents have played a (RELAX_card) at END OF DAY, +(fun)(fun)(fun) ",Let me just watch this 4 minute ad for 3 free gems
+CHRISTMAS NAME DRAW,SOCIAL,3,"Choose an opponent's card. Each (card)(after) that shares at least 1 tag with the marked card scores +(fun)(fun)
+(cubes)",CLOTHES
 CHUCK A FRISBEE,"EXERCISE, OUTDOORS",3,"(fun)(fun)(fun)
 After END OF DAY scoring is completed, return to your hand",Hammer toss - go long
+CITIES AND KNIGHTS,BOARDGAME,3,"(fun)(fun)(fun)
+If by END OF DAY you've played 3 of one tag, and 2 of another, pick 2 (suitcase)","Don't trade with him, he's winning!"
+CIVILIZATION THE BOARDGAME,"BOARDGAME, INDOORS",10,"(fun)(fun)(fun)(fun)(fun)
+(fun)(fun)(fun)(fun)(fun)
+(fun)(fun)(fun)(fun)",It's no Campaign for North Africa
+CLASSIC BOOK,RELAX,2,"(fun)(fun)
+Costs -(energy) per (before)(RELAX_card)","""Call me Ishmael."" - Moby Dick"
 CLIFF CLIMBING,"EXERCISE, OUTDOORS",4,"(fun)(fun)
 (before)(OUTDOORS_card) score +(fun)(fun)","If you're going to fall, PUSH OFF"
+COLOURING,RELAX,1,"-(fun)
++(fun) for each unique tag you played by END OF DAY""",
 COUCH TUBE,"EXERCISE, OUTDOORS",3,"(fun)(fun) If you finished today with only one other (card) down, +(fun)(fun)(fun)(fun)","""It's good to try new things, and bad things"" - Nola on trying tubing"
+DATE'S FIRST NOS,SOCIAL,7,"If you score less than 2 (fun) today, discard this card at END OF DAY.
+TOMORROW: Each (card) you play scores +(fun)(fun)",Keep em away from the uncles
+DECAF,FOOD,0,"At END OF DAY, each leftover (energy) is worth +(fun)","Well, if it's decaf..."
+DISHWASHING,FOOD,1,TOMORROW: (FOOD_card) cost -(energy),"Turns out, dishwashing soap is different from dishwashing detergent"
+DOCK FISHING,"RELAX, OUTDOORS",1,(fun)(fun),A valuable lesson in disappointment
+DOMINION,BOARDGAME,3,"(fun)(fun)
+Pick (suitcase)","With my village, I'll play two markets, and then I'll play another village, then another market, then a smithy, then another village..."
+DORITOS,FOOD,0,"If you have played a (before)(FOOD_card), (energy)(energy)",Sweet Chili Heat? Cool Ranch? Zesty?
+DOXOLOGY,SOCIAL,2,(SOCIAL_card)(after) score +(fun)(fun),Aaaaaaaammmeeeeennnnnnnn
 DROP A SKI,"EXERCISE, OUTDOORS",3,"(fun)(fun)
 If you have exactly 1 (card) in your hand at END OF DAY, +(fun)(fun)(fun)(fun)(fun)",Do remember where she dropped it?
+DUMBED DOWN SETTLERS,BOARDGAME,3,(fun)(fun)(fun)(fun),"While we're at it, let's remove the robber and development cards"
+EARLY BEDTIME,"RELAX, INDOORS",1,"Go to BED
+Must be your 3rd or earlier card today
+TOMORROW: (energy)(energy)(energy)","We're on vacation, we should rest"
+EPIC DUELS,"BOARDGAME, INDOORS",2,"(fun)(fun)
+You may play as many cards as you wish this turn, paying and resolving effects as normal","Oh no, Darth Maul has 10 cards"
+EPIC PLAYLIST,ITEM,1,(SOCIAL_card)(after) score +(fun),"""Give it two years, and Justin Bieber will be gone!"" - JP, 2011"
+EPIC PRANK,SOCIAL,2,"Pick an opponent. If at END OF DAY you score less (fun) than them, discard this card
+TOMORROW: the first card you play scores double (fun)
+(cubes)",Sponsored by SC Johnson
+EUCHRE,"BOARDGAME, INDOORS",2,"(fun)(fun)
+(SOCIAL_card)(after) score +(fun)","""Lose the lead as fast as you can"" - Gord "
+EUCHRE AWARDS CEREMONY,"SOCIAL, OUTDOORS",3,Your last (before)(BOARDGAME_card) scores double (fun),"""But I say it is the Mount Everest of competition"" - Scott"
+EUCHRE TOURNAMENT,"BOARDGAME, INDOORS",6,"(fun)(fun)(fun)(fun)(fun)
+Draw 4 (trunk)
+Discard 4 cards from your hand","""Some say it is the pinnacle of card playing"" - Scott"
+EVENING CHAT,"SOCIAL, INDOORS",3,"(fun)(fun)(fun)(fun)(fun)
+Go to BED
+TOMORROW: -(energy)","""We are amongst family and friends"" - Grandpa to Con, Gord, Scott, Laurie"
+EVENING ON THE DOCK,"RELAX, SOCIAL, OUTDOORS",4,(before)(card) score +(fun),Hope the bugs aren't too bad
+FAJITAS,FOOD,3,(energy)(energy)(energy)(energy),"""Fajitas are my favorite Italian dish"" - Vern"
+FAMILY BASEBALL GAME,"EXERCISE, SOCIAL, OUTDOORS",3,"(fun)(fun)(fun)(fun)(fun)
+(before)(RELAX_card)(BOARDGAME_card)(after) score -(fun)",zNot quite the Blue Jays
+FANCY CRAFT,RELAX,2,Your next (ITEM_card) scores +(fun) triple its written (energy) cost,"""Gord, can you whittle us a D?"" - Grandma"
+FANCY FLOATIE,"RELAX, ITEM, OUTDOORS",2,"Pick (RELAX_card) from (suitcase) until none remain
+TOMORROW: (RELAX_card) score +(fun)",The most stressful way to relax in a chair
+FISHING BOAT,"RELAX, ITEM, OUTDOORS",2,Reveal (trunk) until an (OUTDOORS_card) is shown. Add it to your hand and re-place the rest on (trunk) in any order,"""Look at how fast that houseboat is going!"" - Scott, about a small pontoon boat going typical speed"
+FISHING EVENING,"RELAX, OUTDOORS",3,"(fun)(fun)(fun)(fun)(fun)
+Must be your 4th or later card today",When trolling had a different meaning
+FISHING MORNING,"RELAX, OUTDOORS",3,"(fun)(fun)(fun)(fun)(fun)
+Must be your 1st card today",That seaweed really gave a good fight
+FIT TO PRINT,"BOARDGAME, INDOORS",2,"(fun)
+If you have played the most (card) by END OF DAY (including ties), +(fun)(fun)(fun)(fun)",Your green articles are touching
+FLOATING,"RELAX, OUTDOORS",1,"(energy)(energy)(energy)
+TOMORROW: -(energy)","""I keep floating to the surface?"" - Darcy"
+FORCED FAMILY FUN,"BOARDGAME, INDOORS",2,Your next (BOARDGAME_card) costs half (energy) (rounded down),"If you play this card during an actual FFF, you get to choose what the fam is playing next"
+GROCERY STORE RUN,FOOD,2,Reveal 5 (trunk). Add all (FOOD_card) to your hand. Re-place the rest on (trunk) in any order,"""How do you even afford those? They're expensive!"" - Thatcher on Bear Paws"
+GROUP DINNER,"FOOD, SOCIAL, OUTDOORS",3,"(fun)(fun)(fun)(fun)
+All players gain (energy)
+You may not play this card if any players have gone to BED",An ancient Nos tradition
+HIGH-END RED,FOOD,3,"(fun)
+(FOOD_card)(after) score +(fun)(fun)","Diesel with notes of dirt, in a good way"
+HIGH-END WHITE,FOOD,3,"(fun)(fun)
+(FOOD_card)(after) score +(fun)","Boasts delicate notes of white peach, wet river stone, and the subtle sting of a backhanded compliment"
+HOLD THE BABY,SOCIAL,2,(card)(after) cost +(energy) and score +(fun)(fun)(fun),Do you smell something?
+ICE CREAM SANDWICH,FOOD,2,"(fun)
+If you have played a (before)(FOOD_card), (energy)(energy)(energy)",How did we go through a 20 pack by the second day?
+ICE WINE,FOOD,3,"(fun)
+(before)(FOOD_card) score +(fun)(fun)",Basically expensive juice
+ISTANBUL,BOARDGAME,3,Discard any number of cards. (energy)(energy) for each card discarded,Gotta dump this load at the Large Market
+JOHNNY APPLESEED,SOCIAL,1,"(fun)
+Your next (FOOD_card) scores +(fun)(fun)",Amen Amen Amen
 KAYAK,"EXERCISE, OUTDOORS",2,"(fun)(fun)
 You may choose to spend any number of additional (energy), score that much +(fun)
 (cubes)","""When you work hard, you get pit stains"" - Gord"
+KEEPER,FOOD,2,"(fun)
+(energy) for each (before)(OUTDOORS_card)",I caught you a delicious bass
 KNEEBOARD,"EXERCISE, OUTDOORS",4,(fun)(fun)(fun)(fun)(fun),Try not to traumatize the children by putting them in too tight
+LAST YEAR'S SHIRT,ITEM,1,"Draw 2 (trunk), then place 1 (card) on top of the (trunk)","Hmmm, what else is behind some furniture?"
+LEFTOVERS,FOOD,3,"Copy the effects (but not tags or cost) of a (before)(FOOD_card)
+(cubes)","""I haven't been full for 3 years since I got filled up at a hockey banquet"" - Chris"
+LONG DISTANCE VISITORS,SOCIAL,4,"Pick 2 (suitcase)
+(SOCIAL_card)(after) score +(fun)","""I want to live in Canada forever because it's always warm"" - Henry"
+M&MS,FOOD,0,(energy),Take the bowl away from me
+MAKE PLANS,SOCIAL,2,Pick 2 (suitcase),My cottage or yours?
+MEDICAL ADVICE,SOCIAL,2,"Pick 3 (suitcase)
+(before)(card) score -(fun)
+(card)(after) cost +(energy)","So much medical education, so little help"
 MORNING BIKE,"EXERCISE, OUTDOORS",3,"Must be your 1st card today
 TOMORROW: (energy)(energy)(energy)(energy)(energy)",zLet's see if we can sneak up Sir Sam's
+MORNING COFFEE,FOOD,1,"(energy)(energy)(energy)
+Must be your 1st card today",Required before I can be friendly
 MORNING RUN,"EXERCISE, OUTDOORS",5,"Must be your 1st card today
 TOMORROW: (energy)(energy)(energy)(energy)(energy)(energy)(energy)","Sorry, I totally would come, but I forgot my Fitbit"
 MORNING WALK,"EXERCISE, OUTDOORS",1,"Must be your 1st card today
 TOMORROW: (energy)(energy)(energy)","zBe bold, start cold "
+MOVIE,"RELAX, INDOORS",1,"(fun)
+(INDOORS_card)(after) score +(fun)(fun)","Nunchuk skills, bowhunting skills, computer hacking skills"
+NAP,RELAX,0,(energy),How long was I out?
 NAVY SEALING,"EXERCISE, OUTDOORS",7,"(fun)(fun)(fun)(fun)
 Discard any number of cards. +(fun)(fun) for each discard
 (cubes)",This will test the limits of your drawstring
+NEW NOS BOOK ENTRY,SOCIAL,2,"(fun)
+If you have played 4 or more (before)(card), +(fun)(fun)(fun)(fun)","""Lu Ann Dietrich was born July 19, 1977"""
+NEWFANGLED TRÈS FUTÉ,BOARDGAME,3,"(fun)
++(fun) for each unique tag you played by END OF DAY","So, your teal dice can convert to foxes, or you can reroll them for a yellow-white combo"
+NON-FICTION BOOK,RELAX,1,(fun)(fun),"""If you want to gather honey, don't kick over the beehive."" - How to Win Friends and Influence People"
+NOS BOOK,ITEM,4,(before)(card) score +(fun),"""The Starra Clan Book of 'Nos-isms' and other Nos happenings"""
+NOS SHIRT,ITEM,1,"Your next (card)(after) scores +(fun)(fun)
+If you scored more than 7 (fun) by END OF DAY, return to your hand.","""My nos shirt is losing its lustre"" - Grandpa, 2006"
+OUTDOOR MOVIE,"RELAX, OUTDOORS",2,(before)(RELAX_card) score +(fun)(fun),"Tina, you fat lard!"
 PADDLEBOARD,"EXERCISE, OUTDOORS",3,"(fun)(fun)(fun)(fun)
 (fun)(fun)(fun)
 When played, scores -(fun) per card in your hand
 (cubes)",You're going to fall in at some point
 PADDLEBOAT,"EXERCISE, OUTDOORS",3,"+(fun)(fun) for each card acquired from (trunk) or (suitcase) after this
 (cubes)",A lot of work for how slow you go
+PAINT,RELAX,3,"(fun)(fun)(fun)(fun)
+Your next turn is skipped",How long does this take to dry?
+PAINT ROCKS,RELAX,2,"(fun)(fun)
+If you have played at least 2 (before)(OUTDOORS_card), +(fun)(fun)","A ladybug, how original!"
+PHOTO SHOOT,"SOCIAL, OUTDOORS",3,"TOMORROW: If your final (fun) scored is 10 or less, double your (fun) scored",The closest thing to being taken hostage most men will experience
+PLAY WITH THE KIDS,EXERCISE,4,"(fun)(fun)(fun)
+If you have played the most (card) by END OF DAY (including ties), +(fun)(fun)(fun)(fun)(fun)","""Are you the star player on the team?""
+""No, I am the team"" - Ben"
+POKER,BOARDGAME,2,"(fun)
+Say a card tag, then reveal and discard 1 (trunk). If that card had the tag, +(fun)(fun)(fun)(fun)",I'm all in
+PONYBACK,ITEM,2,"(fun)
+TOMORROW: (OUTDOORS_card) cost -(energy)",Still waiting for a Nos Shirt pattern
+POTATO PANCAKES,"FOOD, OUTDOORS",3,(energy)(energy) for each (before)(RELAX_card),May only be cooked on a 1960s green Coleman stove
+PRIME PICNIC TABLE,"ITEM, OUTDOORS",3,(OUTDOORS_card)(after) cost -(energy) and score +(fun),"Under a tree, a view of the beach, perfectly level, what more could you ask for"
+PUDDING CHÔMEUR,FOOD,1,"(energy)(energy)(energy)
+Discard a card from your hand","Sure uses a lot of maple syrup for ""unemployed pudding"""
+PUERTO RICO,BOARDGAME,4,"(fun)(fun)(fun)
+Place 1 (cubes) on (suitcase). If the marked card remains by END OF DAY, +(fun)(fun)(fun)
+Must be your 1st card today","Oof, stuck with prospector"
+QUACKS,BOARDGAME,1,"Reveal and discard (trunk), stopping any time. +(fun)(fun) for each card. If an (OUTDOORS_card) is revealed, this card scores 0
+(cubes)",Surely I won't pull another white one this time
+READ THE RADAR,RELAX,1,Privately view the top 5 (trunk). Arrange them in any order and re-place them,"Accuweather says we're in trouble, but the weather network says we're good"
+RISK,BOARDGAME,7,"(fun)(fun)(fun)(fun)
+(fun)(fun)(fun)(fun)",Don't let him get Australia!
+ROULADEN,FOOD,2,"If you score less than 6 (fun) today, discard this card.
+TOMORROW: (card) cost -(energy)",Pickles or no pickles?
+SAN JUAN,BOARDGAME,3,"(fun)(fun)
+Choose a player who has 2 or fewer cards played. If they do not play a (BOARDGAME_card) today, +(fun)(fun)(fun)
+(cubes)",zHope I can snag a Guild Hall
+SCHWANK,FOOD,2,The 2nd (EXERCISE_card)(after) scores double (fun),"""I don't want to buy it from some guy with a long beard who looks kind of messy"" - Grandpa"
+SCOUT OTHER COTTAGES,"SOCIAL, INDOORS",1,"Place (cubes) on all (suitcase). After END OF DAY, add remaining marked cards to your hand
+(before)(card) score -(fun)",They brought up some sweet new games
+SCRABBLE,"BOARDGAME, OUTDOORS",3,"(fun)(fun)(fun)
+Discard any number of cards, then pick that many (suitcase)","Wo or woah? ""I don't think the horse would care how it's spelled"" - Grandma"
 SCREAMER BATTLE,"EXERCISE, OUTDOORS",7,"(fun)(fun)(fun)(fun)
 (fun)(fun)(fun)(fun)","""I want to do girls tubing... Well, we could do mixed sex."" - Connie"
+SHADY SPOT,"RELAX, OUTDOORS",2,Your next (OUTDOORS_card) costs half (energy) (rounded down),"""Even though you're under a tree, you're not out of the woods"" - Gord"
+SING SONG,SOCIAL,4,"(fun)(fun)(fun)(fun)
+This card costs -(energy) for each opponent who has played a (SOCIAL_card) today","""Give me a C"" - Uncle Alf"
+SKI BOAT,"EXERCISE, ITEM, OUTDOORS",2,Reveal (trunk) until an (EXERCISE_card) is shown. Add it to your hand and re-place the rest on (trunk) in any order,Bust Out Another Thousand
 SKI ON SHOULDERS,"EXERCISE, OUTDOORS",5,"(fun)(fun)(fun)
 If your current (fun) total is lower than at least half of your opponents' scores, +(fun)(fun)(fun)(fun)(fun)
 (cubes)",What's next? A kneeboarding human pyramid?
+SLEEP IN,"RELAX, INDOORS",0,"(energy)(energy)
+You do not gain additional (energy) from any other source today
+Must be your 1st card today","""I may be sleepy, but I'm still sensitive"" - Sally"
+SOLO,BOARDGAME,3,"(fun)(fun)(fun)
+After END OF DAY, if you scored the most (fun) today (including ties), score this card again.",zEuchre but I can actually play on the same team as my spouse
+SPA DAY,"RELAX, SOCIAL",2,"(fun)(fun)
+(RELAX_card)(after) score +(fun)","I brought 18 shades of pink nail polish - would you like Amaranth, Taffy, Flamingo, Bubblegum, Cerise..."
 SPIKEBALL,"EXERCISE, OUTDOORS",6,"(fun)(fun)(fun)(fun)
 (fun)(fun)(fun)",Rim!
+SPLENDOR,BOARDGAME,1,(fun)(fun),zWho doesn't love jewels?
+STAY UP LATE,"SOCIAL, INDOORS",0,"(energy)(energy)
+TOMORROW: -(energy)(energy)","We're on vacation, who needs rest?"
+STEAK,FOOD,2,"(fun)
+If you have played a (before)(card) with a written (energy) cost of 5 or more, (energy)(energy)(energy)",Nothing quite like cooking on a BBQ that costs less than the meat you have on it
+STRETCH,EXERCISE,1,(EXERCISE_card)(after) score +(fun)(fun),This is as far as I can reach
+SUNRISE,RELAX,2,"(fun)(fun)(fun)(fun)
+Must be your 1st card today",Just enjoy it with a shirt on
+SUNSCREEN,"ITEM, OUTDOORS",1,(OUTDOORS_card)(after) cost -(energy),"""I just open my eyes when the ball is in play"" - Nate, dealing with sunscreen irritation while playing volleyball"
+SWEET LAWN CHAIR,"RELAX, ITEM",2,(RELAX_card)(after) score +(fun)(fun),It even has an eating tray!
 SWIMMING,"EXERCISE, OUTDOORS",3,"(fun)(fun)(fun)
 If the last (before)(card) was (EXERCISE_card), +(fun)(fun)(fun)","""Swimming to the trampoline with God's presence"" - Thatcher's favourite thing that day"
+TANNING,"RELAX, OUTDOORS",3,"(fun)(fun)(fun)(fun)(fun)
+(OUTDOORS_card)(after) score -(fun)
+TOMORROW: (OUTDOORS_card) you play score -(fun)","""If I make it to 80, I'll get a tramp stamp"" - Jorja"
 TEACH KID TO SKI,"EXERCISE, OUTDOORS",2,TOMORROW: (EXERCISE_card) score +(fun)(fun),How many Camp Iawah ski instructors does it take to make a 7 year old ski?
+TELL A STORY,SOCIAL,2,"(fun)(fun)(fun)(fun)
+Put a card from your hand on (trunk)","""Was 'the Ros' another one of Eric's girlfriends?"" - Sally"
+TERRA MYSTICA,BOARDGAME,6,"(fun)(fun)(fun)(fun)
+(fun)(fun)(fun)",Remember - this isn't Settlers - buildings are not worth points
+THE CREW,BOARDGAME,1,"(fun)
+If at least half of your opponents have played a (BOARDGAME_card) already today, +(fun)(fun)
+(cubes)","I don't want to tabletalk, but..."
+THRILLER BOOK,RELAX,2,(fun)(fun)(fun),"""You think I'm a hero? I am not a hero. I'm a drifter with nothing to lose."" - Jack Reacher"
 THROW A BASEBALL,"EXERCISE, OUTDOORS",2,"(fun)
 Pick (suitcase)",zGet it before it gets into the water!
+TREAT CEREAL,FOOD,2,Your next (EXERCISE_card) costs -(energy)(energy)(energy)(energy),"""Screw y'all!"" - Darcy, after getting flak for buying Cheerios and Just Right for the Keller Cottage"
+TREAT STORE RUN,FOOD,1,Pick (FOOD_card) from (suitcase) until none remain,Because we're notoriously short on junk food
+TREKKING THROUGH HISTORY,BOARDGAME,2,(before)(BOARDGAME_card)(after) score +(fun)(fun),I'm not even going to look - all the good cards are going to be gone before I can go again
+TRÈS FUTÉ,BOARDGAME,0,(fun),You left us all junk!
 WAKEBOARD,"EXERCISE, OUTDOORS",8,"(fun)(fun)(fun)(fun)(fun)
 (fun)(fun)(fun)(fun)(fun)",zDo a backflip!
 WAKESURF,"EXERCISE, OUTDOORS",3,"(fun)(fun)
@@ -119,165 +266,19 @@ WATER VOLLEYBALL,"EXERCISE, OUTDOORS",4,"(fun)(fun)
 Your next (EXERCISE_card) scores +(fun)(fun)(fun)(fun)",La pointe de la joue
 WATERSKI,"EXERCISE, OUTDOORS",5,"(fun)(fun)(fun)
 (fun)(fun)(fun)",Vintage Nos
-FAMILY BASEBALL GAME,"EXERCISE, SOCIAL, OUTDOORS",3,"(fun)(fun)(fun)(fun)(fun)
-(before)(RELAX_card)(BOARDGAME_card)(after) score -(fun)",zNot quite the Blue Jays
-AFTERNOON COFFEE,FOOD,1,"(energy)(energy)(energy)
-Must be your 3rd or later card today",Gotta make bringing that coffee machine worth it!
-BEAVER BURGERS,FOOD,3,"(fun)(fun)(fun)(fun)(fun)
-(card)(after) cost +(energy)",Friendship is: calling your buddy when taking your pregnant wife to the hospital to let him claim your roadkill
-BUBLY,FOOD,0,"If any (before)(card) has given you (energy), +(fun)(fun)","Really, you bought lime?"
-BUTTER TARTS,FOOD,4,Double your current (energy),Never disappoints
-CALZONES,FOOD,3,"(fun)(fun)
-(energy)(energy)(energy)
-TOMORROW: (EXERCISE_card) cost +(energy)","The winner of ""fave meal"" of 2009"
-CAMP CROSSROADS DESSERT,FOOD,1,(energy) for each (before)(EXERCISE_card),An all-time classic
-CHARCUTERIE,FOOD,2,"(fun)(fun)
-(energy)",zThis cheese smells like Chris' socks after a triathlon
-CHEAP RED,FOOD,2,"(fun)(fun)
-Your next (FOOD_card) scores +(fun)(fun)","Diesel with notes of dirt, in a bad way"
-CHEAP WHITE,FOOD,2,(fun)(fun)(fun),"Was this bottle corked? No, that's just how it tastes"
-DECAF,FOOD,0,"At END OF DAY, each leftover (energy) is worth +(fun)","Well, if it's decaf..."
-DISHWASHING,FOOD,1,TOMORROW: (FOOD_card) cost -(energy),"Turns out, dishwashing soap is different from dishwashing detergent"
-DORITOS,FOOD,0,"If you have played a (before)(FOOD_card), (energy)(energy)",Sweet Chili Heat? Cool Ranch? Zesty?
-FAJITAS,FOOD,3,(energy)(energy)(energy)(energy),"""Fajitas are my favorite Italian dish"" - Vern"
-GROCERY STORE RUN,FOOD,2,Reveal 5 (trunk). Add all (FOOD_card) to your hand. Re-place the rest on (trunk) in any order,"""How do you even afford those? They're expensive!"" - Thatcher on Bear Paws"
-HIGH-END RED,FOOD,3,"(fun)
-(FOOD_card)(after) score +(fun)(fun)","Diesel with notes of dirt, in a good way"
-HIGH-END WHITE,FOOD,3,"(fun)(fun)
-(FOOD_card)(after) score +(fun)","Boasts delicate notes of white peach, wet river stone, and the subtle sting of a backhanded compliment"
-ICE CREAM SANDWICH,FOOD,2,"(fun)
-If you have played a (before)(FOOD_card), (energy)(energy)(energy)",How did we go through a 20 pack by the second day?
-ICE WINE,FOOD,3,"(fun)
-(before)(FOOD_card) score +(fun)(fun)",Basically expensive juice
-KEEPER,FOOD,2,"(fun)
-(energy) for each (before)(OUTDOORS_card)",I caught you a delicious bass
-LEFTOVERS,FOOD,3,"Copy the effects (but not tags or cost) of a (before)(FOOD_card)
-(cubes)","""I haven't been full for 3 years since I got filled up at a hockey banquet"" - Chris"
-M&MS,FOOD,0,(energy),Take the bowl away from me
-MORNING COFFEE,FOOD,1,"(energy)(energy)(energy)
-Must be your 1st card today",Required before I can be friendly
-PUDDING CHÔMEUR,FOOD,1,"(energy)(energy)(energy)
-Discard a card from your hand","Sure uses a lot of maple syrup for ""unemployed pudding"""
-ROULADEN,FOOD,2,"If you fail to score the most (fun) by END OF DAY (including ties), discard this card.
-TOMORROW: (card) cost -(energy)",Pickles or no pickles?
-SCHWANK,FOOD,2,The 2nd (EXERCISE_card)(after) scores double (fun),"""I don't want to buy it from some guy with a long beard who looks kind of messy"" - Grandpa"
-STEAK,FOOD,2,"(fun)
-If you have played a (before)(card) with a written (energy) cost of 5 or more, (energy)(energy)(energy)",Nothing quite like cooking on a BBQ that costs less than the meat you have on it
-TREAT CEREAL,FOOD,2,Your next (EXERCISE_card) costs -(energy)(energy)(energy)(energy),"""Screw y'all!"" - Darcy, after getting flak for buying Cheerios and Just Right for the Keller Cottage"
-TREAT STORE RUN,FOOD,1,Pick (FOOD_card) from (suitcase) until none remain,Because we're notoriously short on junk food
-WEIRD CHIP FLAVOUR,FOOD,0,"-(fun)(fun)
-(energy)(energy)",Did anyone really think this was going to be better than salt and vinegar?
-WÜRSTCHEN,FOOD,4,+(energy) for each (before)(card),"""Mark, did you tell Scott about your sausage?"" - Grandma"
-BOUGIE COFFEE MACHINE,"FOOD, ITEM, INDOORS",4,"Draw 3 (trunk), playing any drawn (FOOD_card) for free, ignoring any restrictions","I'll take a venti nonfat, sugar free vanilla, caramel macchiato quad shot, with whipped cream and 3 Splenda"
-POTATO PANCAKES,"FOOD, OUTDOORS",3,(energy)(energy) for each (before)(RELAX_card),May only be cooked on a 1960s green Coleman stove
-ADDRESS THE FOOD,"FOOD, SOCIAL",2,"Pick a (FOOD_card) from (suitcase), then immediately play it for free","If you use the word ""gourmet"", it means it's better"
-GROUP DINNER,"FOOD, SOCIAL, OUTDOORS",3,"(fun)(fun)(fun)(fun)
-All players gain (energy)
-You may not play this card if any players have gone to BED",An ancient Nos tradition
-ASSORTED CUTLERY,ITEM,1,"Play the top card of (trunk) for free, ignoring any restrictions",Does anyone have any extra spoons? Our cottage has 4
-BOOBY PRIZE,ITEM,0,Draw (trunk),"It was your partner's fault, really"
-EPIC PLAYLIST,ITEM,1,(SOCIAL_card)(after) score +(fun),"""Give it two years, and Justin Bieber will be gone!"" - JP, 2011"
-LAST YEAR'S SHIRT,ITEM,1,"Draw 2 (trunk), then place 1 (card) on top of the (trunk)","Hmmm, what else is behind some furniture?"
-NOS BOOK,ITEM,4,(before)(card) score +(fun),"""The Starra Clan Book of 'Nos-isms' and other Nos happenings"""
-NOS SHIRT,ITEM,1,"Your next (card)(after) scores +(fun)(fun)
-If you scored more than 7 (fun) by END OF DAY, return to your hand.","""My nos shirt is losing its lustre"" - Grandpa, 2006"
-PONYBACK,ITEM,2,"(fun)
-TOMORROW: (OUTDOORS_card) cost -(energy)",Still waiting for a Nos Shirt pattern
-BUG SPRAY,"ITEM, OUTDOORS",1,(OUTDOORS_card)(after) score +(fun),"""I would rather ingest deet and live a short, bug-free life"" - Jorja"
-PRIME PICNIC TABLE,"ITEM, OUTDOORS",3,(OUTDOORS_card)(after) cost -(energy) and score +(fun),"Under a tree, a view of the beach, perfectly level, what more could you ask for"
-SUNSCREEN,"ITEM, OUTDOORS",1,(OUTDOORS_card)(after) cost -(energy),"""I just open my eyes when the ball is in play"" - Nate, dealing with sunscreen irritation while playing volleyball"
-CHEESY PHONE GAME,RELAX,1,"(fun)
-If at least half of your opponents have played a (RELAX_card) at END OF DAY, +(fun)(fun)(fun) ",Let me just watch this 4 minute ad for 3 free gems
-CLASSIC BOOK,RELAX,2,"(fun)(fun)
-Costs -(energy) per (before)(RELAX_card)","""Call me Ishmael."" - Moby Dick"
-COLOURING,RELAX,1,"-(fun)
-+(fun) for each unique tag you played by END OF DAY""",
-FANCY CRAFT,RELAX,2,Your next (ITEM_card) scores +(fun) triple its written (energy) cost,"""Gord, can you whittle us a D?"" - Grandma"
-NAP,RELAX,0,(energy),How long was I out?
-NON-FICTION BOOK,RELAX,1,(fun)(fun),"""If you want to gather honey, don't kick over the beehive."" - How to Win Friends and Influence People"
-PAINT,RELAX,3,"(fun)(fun)(fun)(fun)
-Your next turn is skipped",How long does this take to dry?
-PAINT ROCKS,RELAX,2,"(fun)(fun)
-If you have played at least 2 (before)(OUTDOORS_card), +(fun)(fun)","A ladybug, how original!"
-READ THE RADAR,RELAX,1,Privately view the top 5 (trunk). Arrange them in any order and re-place them,"Accuweather says we're in trouble, but the weather network says we're good"
-SUNRISE,RELAX,2,"(fun)(fun)(fun)(fun)
-Must be your 1st card today",Just enjoy it with a shirt on
-THRILLER BOOK,RELAX,2,(fun)(fun)(fun),"""You think I'm a hero? I am not a hero. I'm a drifter with nothing to lose."" - Jack Reacher"
-WILDLIFE SPOTTING,RELAX,1,"(fun)
-TOMORROW: If your 1st card played is an (OUTDOORS_card), it scores +(fun)(fun)","Foxes, deer, groundhogs - a North Bay feast!"
-EARLY BEDTIME,"RELAX, INDOORS",1,"Go to BED
-Must be your 3rd or earlier card today
-TOMORROW: (energy)(energy)(energy)","We're on vacation, we should rest"
-MOVIE,"RELAX, INDOORS",1,"(fun)
-(INDOORS_card)(after) score +(fun)(fun)","Nunchuk skills, bowhunting skills, computer hacking skills"
-SLEEP IN,"RELAX, INDOORS",0,"(energy)(energy)
-You do not gain additional (energy) from any other source today
-Must be your 1st card today","""I may be sleepy, but I'm still sensitive"" - Sally"
-WORK CALL,"RELAX, INDOORS",1,"-(fun)(fun)(fun)(fun)
-Your next (card) scores double (fun)","""You light up my life"" - Grandma, discussing endoscopy"
-SWEET LAWN CHAIR,"RELAX, ITEM",2,(RELAX_card)(after) score +(fun)(fun),It even has an eating tray!
-ZERO GRAVITY CHAIR,"RELAX, ITEM",1,(RELAX_card)(after) cost -(energy),The La-Z-Boy of the beach
-FANCY FLOATIE,"RELAX, ITEM, OUTDOORS",2,"Pick (RELAX_card) from (suitcase) until none remain
-TOMORROW: (RELAX_card) score +(fun)",The most stressful way to relax in a chair
-FISHING BOAT,"RELAX, ITEM, OUTDOORS",2,Reveal (trunk) until an (OUTDOORS_card) is shown. Add it to your hand and re-place the rest on (trunk) in any order,"""Look at how fast that houseboat is going!"" - Scott, about a small pontoon boat going typical speed"
-BOAT RIDE,"RELAX, OUTDOORS",2,"(fun)(fun)
-Your next (ITEM_card) is free","""Is this even our boat?""- Darcy"
-CHALK ART,"RELAX, OUTDOORS",0,(fun),Hopefully this artwork can avoid defacement by the geese
-DOCK FISHING,"RELAX, OUTDOORS",1,(fun)(fun),A valuable lesson in disappointment
-FISHING EVENING,"RELAX, OUTDOORS",3,"(fun)(fun)(fun)(fun)(fun)
-Must be your 4th or later card today",When trolling had a different meaning
-FISHING MORNING,"RELAX, OUTDOORS",3,"(fun)(fun)(fun)(fun)(fun)
-Must be your 1st card today",That seaweed really gave a good fight
-FLOATING,"RELAX, OUTDOORS",1,"(energy)(energy)(energy)
-TOMORROW: -(energy)","""I keep floating to the surface?"" - Darcy"
-OUTDOOR MOVIE,"RELAX, OUTDOORS",2,(before)(RELAX_card) score +(fun)(fun),"Tina, you fat lard!"
-SHADY SPOT,"RELAX, OUTDOORS",2,Your next (OUTDOORS_card) costs half (energy) (rounded down),"""Even though you're under a tree, you're not out of the woods"" - Gord"
-TANNING,"RELAX, OUTDOORS",3,"(fun)(fun)(fun)(fun)(fun)
-(OUTDOORS_card)(after) score -(fun)
-TOMORROW: (OUTDOORS_card) you play score -(fun)","""If I make it to 80, I'll get a tramp stamp"" - Jorja"
-BRACELET MAKING,"RELAX, SOCIAL",3,"(fun)
-Your next (SOCIAL_card) scores +(fun)(fun)(fun)(fun)",It is mandatory to drop the bucket of beads at least once
-SPA DAY,"RELAX, SOCIAL",2,"(fun)(fun)
-(RELAX_card)(after) score +(fun)","I brought 18 shades of pink nail polish - would you like Amaranth, Taffy, Flamingo, Bubblegum, Cerise..."
-EVENING ON THE DOCK,"RELAX, SOCIAL, OUTDOORS",4,(before)(card) score +(fun),Hope the bugs aren't too bad
-AFTER DINNER ENTERTAINMENT,SOCIAL,2,"If you have played a (before)(FOOD_card), your next (EXERCISE_card)(after) scores double points","""But where, where do they make balloons?"" - Matt, Marc-André"
-AUNTERVIEW,SOCIAL,2,"(fun)
-TOMORROW: (SOCIAL_card) score +(fun)(fun)",So... Any girls you're interested in?
-BRING A FRIEND,SOCIAL,1,(card)(after) cost double (energy) and score double (fun),"""This has got to be the most competitive family I've ever seen!"" Marc-André"
-CHRISTMAS NAME DRAW,SOCIAL,3,"Choose an opponent's card. Each (card)(after) that shares at least 1 tag with the marked card scores +(fun)(fun)
-(cubes)",CLOTHES
-DATE'S FIRST NOS,SOCIAL,7,"If you score less than 2 (fun) today, discard this card at END OF DAY.
-TOMORROW: Each (card) you play scores +(fun)(fun)",Keep em away from the uncles
-DOXOLOGY,SOCIAL,2,(SOCIAL_card)(after) score +(fun)(fun),Aaaaaaaammmeeeeennnnnnnn
-EPIC PRANK,SOCIAL,2,"Pick an opponent. If at END OF DAY you score less (fun) than them, discard this card
-TOMORROW: the first card you play scores double (fun)
-(cubes)",Sponsored by SC Johnson
-HOLD THE BABY,SOCIAL,2,(card)(after) cost +(energy) and score +(fun)(fun)(fun),Do you smell something?
-JOHNNY APPLESEED,SOCIAL,1,"(fun)
-Your next (FOOD_card) scores +(fun)(fun)",Amen Amen Amen
-LONG DISTANCE VISITORS,SOCIAL,4,"Pick 2 (suitcase)
-(SOCIAL_card)(after) score +(fun)","""I want to live in Canada forever because it's always warm"" - Henry"
-MAKE PLANS,SOCIAL,2,Pick 2 (suitcase),My cottage or yours?
-MEDICAL ADVICE,SOCIAL,2,"Pick 3 (suitcase)
-(before)(card) score -(fun)
-(card)(after) cost +(energy)","So much medical education, so little help"
-NEW NOS BOOK ENTRY,SOCIAL,2,"(fun)
-If you have played 4 or more (before)(card), +(fun)(fun)(fun)(fun)","""Lu Ann Dietrich was born July 19, 1977"""
-SING SONG,SOCIAL,4,"(fun)(fun)(fun)(fun)
-This card costs -(energy) for each opponent who has played a (SOCIAL_card) today","""Give me a C"" - Uncle Alf"
-TELL A STORY,SOCIAL,2,"(fun)(fun)(fun)(fun)
-Put a card from your hand on (trunk)","""Was 'the Ros' another one of Eric's girlfriends?"" - Sally"
 WEDDING ANNIVERSARY,SOCIAL,0,"Copy the effects (but not tags) of an opponent's card. Pay that card's written (energy) cost
 (cubes)",But not the wooden legged man
-EVENING CHAT,"SOCIAL, INDOORS",3,"(fun)(fun)(fun)(fun)(fun)
-Go to BED
-TOMORROW: -(energy)","""We are amongst family and friends"" - Grandpa to Con, Gord, Scott, Laurie"
-SCOUT OTHER COTTAGES,"SOCIAL, INDOORS",1,"Place (cubes) on all (suitcase). After END OF DAY, add remaining marked cards to your hand
-(before)(card) score -(fun)",They brought up some sweet new games
-STAY UP LATE,"SOCIAL, INDOORS",0,"(energy)(energy)
-TOMORROW: -(energy)(energy)","We're on vacation, who needs rest?"
-BEACH CONVERSATION,"SOCIAL, OUTDOORS",2,"(fun)(fun)
-If the last (before)(card) was (OUTDOORS_card), (energy)(energy)","""Ron looks too much like a Russian mobster. Too much money, not enough style."" - Gord"
-CAMPFIRE,"SOCIAL, OUTDOORS",2,"+(fun)(fun) for each ""TOMORROW"" card you have today (played yesterday)",Has anyone tried doing spider würstchen?
-EUCHRE AWARDS CEREMONY,"SOCIAL, OUTDOORS",3,Your last (before)(BOARDGAME_card) scores double (fun),"""But I say it is the Mount Everest of competition"" - Scott"
-PHOTO SHOOT,"SOCIAL, OUTDOORS",3,"TOMORROW: If your final (fun) scored is 10 or less, double your (fun) scored",The closest thing to being taken hostage most men will experience
+WEIRD CHIP FLAVOUR,FOOD,0,"-(fun)(fun)
+(energy)(energy)",Did anyone really think this was going to be better than salt and vinegar?
+WILDLIFE SPOTTING,RELAX,1,"(fun)
+TOMORROW: If your 1st card played is an (OUTDOORS_card), it scores +(fun)(fun)","Foxes, deer, groundhogs - a North Bay feast!"
+WINGSPAN,BOARDGAME,2,"(fun)
+Score (fun) for this card immediately, and score again as normal at END OF DAY","Common Raven + Killdeer in my starting hand, do we even need to play this out?"
+WORK CALL,"RELAX, INDOORS",1,"-(fun)(fun)(fun)(fun)
+Your next (card) scores double (fun)","""You light up my life"" - Grandma, discussing endoscopy"
+WRESTLE THE KIDS,EXERCISE,5,"(fun)
++(fun) for each (card) in your hand at END OF DAY","Probably ending in tears, but fun while it lasted"
+WÜRSTCHEN,FOOD,4,+(energy) for each (before)(card),"""Mark, did you tell Scott about your sausage?"" - Grandma"
+ZERO GRAVITY CHAIR,"RELAX, ITEM",1,(RELAX_card)(after) cost -(energy),The La-Z-Boy of the beach
+ZUMBA,EXERCISE,4,"(fun)
+TOMORROW: (energy)(energy)(energy)(energy)",If only we had 15 Dance Dance Revolution mats

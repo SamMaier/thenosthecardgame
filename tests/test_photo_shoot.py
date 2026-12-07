@@ -81,7 +81,7 @@ class PhotoShootTests(unittest.TestCase):
         # Old Fogey (+2) + Wingspan (1 immediate + 1 EOD = +2) + Solo (3) + Rouladen (0)
         # + DatesFirstNos (0) + NosShirt (0) = 7 <= 10 -> Photo Shoot doubles to 14!
         # Since 14 > 7, Nos Shirt returns to hand; >= 2, Date's survives;
-        # >= p1's 10, Rouladen survives and Solo rescores 3 -> 10 + 14 + 3 = 27!
+        # >= 6, Rouladen survives; >= p1's 10, Solo rescores 3 -> 10 + 14 + 3 = 27!
         p0.hand.extend(
             [
                 make_card("wingspan"),

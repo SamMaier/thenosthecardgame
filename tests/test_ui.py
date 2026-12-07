@@ -62,7 +62,7 @@ class UITests(unittest.TestCase):
         self.thread.join(timeout=2.0)
 
     def _poll_until_settled(
-        self, session_id: str, timeout: float = 20.0
+        self, session_id: str, timeout: float = 60.0
     ) -> dict[str, Any]:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:

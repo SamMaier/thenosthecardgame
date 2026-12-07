@@ -65,6 +65,7 @@ from thenos.ais.carbon import (
 from thenos.cards.base import CardBehavior, CardDefinition, CardInstance
 from thenos.cards.basic import (
     EpicPrankBehavior,
+    EuchreTournamentAwardsCeremonyBehavior,
     SettlersCitiesAndKnightsBehavior,
     SoloBehavior,
     cities_and_knights_condition_met,
@@ -78,11 +79,13 @@ from thenos.cards.energy_effects import (
     GainEnergyForNextTagBehavior,
     HalfEnergyForNextTagBehavior,
     MedicalAdviceBehavior,
+    RouladenBehavior,
     SetEnergyForNextTagBehavior,
     TomorrowEnergyForTagBehavior,
 )
 from thenos.cards.events import (
     ChristmasNameDrawBehavior,
+    PhotoShootBehavior,
     SingSongBehavior,
 )
 from thenos.cards.exercise import ChuckAFrisbeeBehavior
@@ -213,6 +216,7 @@ _PF_HAS_CK_END_DAY = 1 << 27
 _PF_HAS_BUBLY = 1 << 28
 _PF_HAS_GENERIC_CARD_PLAY = 1 << 30
 _PF_HAS_FUN_VAL = 1 << 31
+_PF_HAS_PHOTO_TOM_DAY_FUN = 1 << 32
 _PF_HAS_GENERIC_TOM_PLAY = 1 << 33
 _PF_HAS_BLIND_QP = 1 << 34
 
@@ -281,6 +285,7 @@ _MF_NOS_BOOK = 13
 _MF_NEXT_CARD_ADD = 14
 _MF_ADE = 15
 _MF_CND = 16
+_MF_LAST_TAG_MUL2 = 17
 
 # Resolved active today_mod opcodes during score_played_today_fast
 _RMF_GENERIC = 1
@@ -854,6 +859,8 @@ def _compile_mod_fun(
         return (_MF_ADE, "", frozenset(), 2, 0)
     if bt is ChristmasNameDrawBehavior:
         return (_MF_CND, "", frozenset(), 2, 0)
+    if bt is EuchreTournamentAwardsCeremonyBehavior:
+        return (_MF_LAST_TAG_MUL2, "Board Game", frozenset(), 2, 0)
     return (_MF_GENERIC, "", frozenset(), 0, 0)
 
 
@@ -921,6 +928,8 @@ def _compile_tom_cost_mod(
 ) -> tuple[int, int, int]:
     if not has_tom_cost_mod:
         return (_CM_NONE, 0, 0)
+    if type(beh) is RouladenBehavior:
+        return (_CM_ALL_ADD, 0, -1)
     if isinstance(beh, TomorrowEnergyForTagBehavior) and (
         type(beh).modify_tomorrow_energy_cost
         is TomorrowEnergyForTagBehavior.modify_tomorrow_energy_cost
@@ -1045,6 +1054,7 @@ def _build_defn_meta(
                     NosShirtBehavior,
                     DatesFirstNosBehavior,
                     EpicPrankBehavior,
+                    RouladenBehavior,
                     ScoutTheOtherCottagesBehavior,
                     SettlersCitiesAndKnightsBehavior,
                 )
@@ -1074,6 +1084,7 @@ def _build_defn_meta(
                 _MF_NEXT_TAG_MUL2,
                 _MF_NTH_TAG_MUL2,
                 _MF_ADE,
+                _MF_LAST_TAG_MUL2,
             )
             or not mf_mask_ok
         ):
@@ -1094,6 +1105,7 @@ def _build_defn_meta(
             "Cities and Knights",
             "Epic Prank",
             "Nos Shirt",
+            "Rouladen",
         }
     ):
         played_flags |= _PF_HAS_CONT_AFTER
@@ -1107,7 +1119,11 @@ def _build_defn_meta(
         bt.modify_tomorrow_day_fun
         is not CardBehavior.modify_tomorrow_day_fun
     ):
-        tom_flags |= _PF_HAS_END_DAY | _PF_HAS_COMPLEX_END_DAY
+        tom_flags |= _PF_HAS_END_DAY
+        if bt is PhotoShootBehavior:
+            tom_flags |= _PF_HAS_PHOTO_TOM_DAY_FUN
+        else:
+            tom_flags |= _PF_HAS_COMPLEX_END_DAY
     if has_tom_cost_mod:
         tom_flags |= _PF_HAS_TOM_COST_MOD
     tmf_kind, tmf_mask, tmf_param = _compile_tom_mod_fun(beh, has_tom_fun_mod)
@@ -1132,6 +1148,7 @@ def _build_defn_meta(
             _MF_NTH_TAG_MUL2,
             _MF_ADE,
             _MF_CND,
+            _MF_LAST_TAG_MUL2,
             _MF_GENERIC,
         )
         or cm_kind
@@ -8273,10 +8290,10 @@ def _get_hydrogen_sim_game_cls() -> type:
                     if not s_meta.has_tom_cost_mod:
                         continue
                     tk = s_meta.tom_cost_mod_kind
-                    if tk == _CM_TAG_ADD:
+                    if tk == _CM_TAG_ADD or tk == _CM_ALL_ADD:
                         mods.append(
                             (
-                                _CM_TAG_ADD,
+                                tk,
                                 s_meta.tom_cost_mod_mask,
                                 s_meta.tom_cost_mod_param,
                                 None,
@@ -10171,6 +10188,12 @@ def _get_hydrogen_sim_game_cls() -> type:
                                         if metas_u3[j].tag_mask & _MASK_EXERCISE:
                                             vals_u3[j] *= 2
                                             break
+                            elif kind == _MF_LAST_TAG_MUL2:
+                                m_mask = s_meta.mod_fun_mask
+                                for j in range(s_i - 1, -1, -1):
+                                    if metas_u3[j].tag_mask & m_mask:
+                                        vals_u3[j] *= 2
+                                        break
                             else:
                                 s_beh = s_meta.beh
                                 s_card = played[s_i]
@@ -10430,6 +10453,12 @@ def _get_hydrogen_sim_game_cls() -> type:
                                     if masks_p3[j] & _MASK_EXERCISE:
                                         vals_p3[j] *= 2
                                         break
+                        elif kind == _MF_LAST_TAG_MUL2:
+                            m_mask = s_meta.mod_fun_mask
+                            for j in range(s_i - 1, -1, -1):
+                                if masks_p3[j] & m_mask:
+                                    vals_p3[j] *= 2
+                                    break
                         else:
                             s_beh = s_meta.beh
                             s_card = played[s_i]
@@ -10720,6 +10749,14 @@ def _get_hydrogen_sim_game_cls() -> type:
                                         (_RMF_EXACT_POS_MUL, j, None, 2, None)
                                     )
                                     break
+                    elif kind == _MF_LAST_TAG_MUL2:
+                        m_tag = s_meta.mod_fun_tag
+                        for j in range(s_i - 1, -1, -1):
+                            if m_tag in tags_by_pos[j]:
+                                resolved_mods.append(
+                                    (_RMF_EXACT_POS_MUL, j, None, 2, None)
+                                )
+                                break
                     else:
                         resolved_mods.append(
                             (
@@ -12047,6 +12084,7 @@ class HydrogenAI(CarbonAI):
         has_ck: bool,
         epic_prank_target: int | None,
         has_unconsumed_nos_shirt: bool = False,
+        has_rouladen: bool = False,
         *,
         _cur_day_fun: float | None = None,
         _opp_cache: dict | None = None,
@@ -12058,7 +12096,10 @@ class HydrogenAI(CarbonAI):
             or (
                 is_early_day
                 and (
-                    has_dates_fn or has_ck or epic_prank_target is not None
+                    has_dates_fn
+                    or has_rouladen
+                    or has_ck
+                    or epic_prank_target is not None
                 )
             )
         ):
@@ -12111,7 +12152,9 @@ class HydrogenAI(CarbonAI):
                         extra += 2.0
                         break
 
-        if is_early_day and (has_dates_fn or epic_prank_target is not None):
+        if is_early_day and (
+            has_dates_fn or has_rouladen or epic_prank_target is not None
+        ):
             if _cur_day_fun is not None:
                 cur_day_fun = _cur_day_fun
             else:
@@ -12153,6 +12196,36 @@ class HydrogenAI(CarbonAI):
                         ):
                             extra += 3.5
                             break
+            if has_rouladen and cur_day_fun < 6.0 and energy_budget >= 0:
+                roul_needed = 6.0 - cur_day_fun
+                pot_fun = 0
+                has_e_pos = False
+                for hc in hand:
+                    hm = hc.markers
+                    h_cost = (
+                        hc.definition.cost
+                        if (not hm or "_copied_definition" not in hm)
+                        else hc.effective_cost
+                    )
+                    if h_cost <= energy_budget:
+                        hm_meta = _get_card_meta(hc)
+                        if hm_meta.immediate_energy_gain > h_cost:
+                            has_e_pos = True
+                            break
+                        h_tags = hc.definition.tags if not hm else hc.tags
+                        if zero_tag and zero_tag in h_tags:
+                            continue
+                        gain = (
+                            hc.effective_base_fun
+                            + hm_meta.immediate_fun_gain
+                            + hm_meta.conditional_fun_bonus
+                        )
+                        if gain > 0:
+                            pot_fun += gain
+                            if pot_fun >= roul_needed:
+                                break
+                if has_e_pos or pot_fun >= roul_needed:
+                    extra += 3.0
             if epic_prank_target is not None:
                 if (
                     _opp_cache is not None
@@ -12293,6 +12366,7 @@ class HydrogenAI(CarbonAI):
             has_unconsumed_ade = False
             has_unconsumed_nos_shirt = False
             has_dates_fn = False
+            has_rouladen = False
             has_ck = False
             epic_prank_target: int | None = None
             if pf & _PF_HAS_CONT_AFTER:
@@ -12342,6 +12416,8 @@ class HydrogenAI(CarbonAI):
                         has_unconsumed_ade = True
                     elif eff_t == "Date's First Nos":
                         has_dates_fn = True
+                    elif eff_t == "Rouladen":
+                        has_rouladen = True
                     elif eff_t == "Cities and Knights":
                         has_ck = True
                     elif eff_t == "Epic Prank" and pm:
@@ -12437,7 +12513,12 @@ class HydrogenAI(CarbonAI):
                 or has_unconsumed_nos_shirt
                 or (
                     sim.day < DAY_COUNT
-                    and (has_dates_fn or has_ck or epic_prank_target is not None)
+                    and (
+                        has_dates_fn
+                        or has_rouladen
+                        or has_ck
+                        or epic_prank_target is not None
+                    )
                 )
             ):
                 if (
@@ -12453,6 +12534,7 @@ class HydrogenAI(CarbonAI):
                         has_ck,
                         epic_prank_target,
                         has_unconsumed_nos_shirt,
+                        has_rouladen,
                         _cur_day_fun=_cur_day_fun,
                         _opp_cache=_opp_cache,
                     )
@@ -12530,6 +12612,7 @@ class HydrogenAI(CarbonAI):
         has_unconsumed_ade = False
         has_unconsumed_nos_shirt = False
         has_dates_fn = False
+        has_rouladen = False
         has_ck = False
         epic_prank_target = None
         if not is_hsim or (sim._p_flags[player_index] & _PF_HAS_CONT_AFTER):  # type: ignore[attr-defined]
@@ -12567,6 +12650,8 @@ class HydrogenAI(CarbonAI):
                     has_unconsumed_ade = True
                 elif eff_t == "Date's First Nos":
                     has_dates_fn = True
+                elif eff_t == "Rouladen":
+                    has_rouladen = True
                 elif eff_t == "Cities and Knights":
                     has_ck = True
                 elif eff_t == "Epic Prank" and pm:
@@ -12770,6 +12855,7 @@ class HydrogenAI(CarbonAI):
                 has_ck,
                 epic_prank_target,
                 has_unconsumed_nos_shirt,
+                has_rouladen,
                 _cur_day_fun=_cur_day_fun,
                 _opp_cache=_opp_cache,
             )
@@ -14336,7 +14422,7 @@ class HydrogenAI(CarbonAI):
                         if idx != player_index
                     ):
                         today_total_fun -= (
-                            4.5 if played_len <= 3 else 2.4
+                            3.6 if played_len <= 3 else 1.9
                         )
                 elif eff_title == "Play With the Kids":
                     if played_len <= 4 and all(

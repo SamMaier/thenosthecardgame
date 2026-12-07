@@ -227,7 +227,7 @@ class TomorrowEnergyForTagBehavior(CardBehavior):
 
 
 class RouladenBehavior(CardBehavior):
-    """Discount tomorrow's cards if this player tied or led in Fun today."""
+    """Discount tomorrow's cards if at least 6 Fun was scored today."""
 
     has_tomorrow_action = True
 
@@ -237,15 +237,7 @@ class RouladenBehavior(CardBehavior):
         player: PlayerState,
         card: CardInstance,
     ) -> None:
-        my_fun_today = game.fun_scored_today(player)
-        if (
-            any(
-                my_fun_today < game.fun_scored_today(opponent)
-                for opponent in game.players
-                if opponent is not player
-            )
-            and card in player.played_today
-        ):
+        if game.fun_scored_today(player) < 6 and card in player.played_today:
             player.played_today.remove(card)
             game.discard_card(card)
 
