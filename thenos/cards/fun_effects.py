@@ -147,6 +147,55 @@ def _is_nth_matching(
     )
 
 
+_HARMONIES_PENALTY_TAGS = frozenset({"Food", "Relax", "Social", "Exercise"})
+_LEARN_WATERSPORT_PENALTY_TAGS = frozenset(
+    {"Social", "Relax", "Board Game", "Food"}
+)
+
+
+class HarmoniesBehavior(CardBehavior):
+    """Boost Board Games and penalize Food/Relax/Social/Exercise before and after."""
+
+    def modify_fun(
+        self,
+        game: Game,
+        player: PlayerState,
+        source: CardInstance,
+        target: CardInstance,
+        current_fun: int,
+    ) -> int:
+        if (
+            target is not source
+            and _today_position(player, source) is not None
+            and _today_position(player, target) is not None
+        ):
+            if "Board Game" in target.tags:
+                current_fun += 2
+            if _HARMONIES_PENALTY_TAGS.intersection(target.tags):
+                current_fun -= 1
+        return current_fun
+
+
+class LearnWatersportBehavior(CardBehavior):
+    """While active Tomorrow, double Exercise Fun and give other main tags -2."""
+
+    has_tomorrow_action = True
+
+    def modify_tomorrow_fun(
+        self,
+        game: Game,
+        player: PlayerState,
+        source: CardInstance,
+        target: CardInstance,
+        current_fun: int,
+    ) -> int:
+        if "Exercise" in target.tags:
+            current_fun *= 2
+        if _LEARN_WATERSPORT_PENALTY_TAGS.intersection(target.tags):
+            current_fun -= 2
+        return current_fun
+
+
 class TomorrowFunForTagBehavior(CardBehavior):
     """Add Fun to matching cards while this card is active Tomorrow."""
 
@@ -502,6 +551,15 @@ TREKKING_THROUGH_HISTORY = CardDefinition(
     behavior=FunForTagsBeforeAndAfterBehavior(frozenset({"Board Game"}), 2),
 )
 
+HARMONIES = CardDefinition(
+    slug="harmonies",
+    title="Harmonies",
+    tags=frozenset({"Board Game"}),
+    cost=3,
+    base_fun=2,
+    behavior=HarmoniesBehavior(),
+)
+
 FAMILY_BASEBALL_GAME = CardDefinition(
     slug="family-baseball-game",
     title="Family Baseball Game",
@@ -793,9 +851,18 @@ TEACH_KID_TO_SKI = CardDefinition(
     behavior=TomorrowFunForTagBehavior("Exercise", 2),
 )
 
+LEARN_WATERSPORT = CardDefinition(
+    slug="learn-watersport",
+    title="Learn Watersport",
+    tags=frozenset({"Exercise", "Outdoors"}),
+    cost=5,
+    behavior=LearnWatersportBehavior(),
+)
+
 
 FUN_EFFECT_CARDS = (
     TREKKING_THROUGH_HISTORY,
+    HARMONIES,
     FAMILY_BASEBALL_GAME,
     EUCHRE,
     WORK_CALL,
@@ -828,4 +895,5 @@ FUN_EFFECT_CARDS = (
     COUCH_TUBE,
     WAKEBOARD,
     TEACH_KID_TO_SKI,
+    LEARN_WATERSPORT,
 )

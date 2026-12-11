@@ -76,14 +76,12 @@ def _format_card_markers(game: Game, card: CardInstance) -> list[str]:
         )
     if markers.get("_quacks_outdoors"):
         badges.append("Quacks: Busted (0 Fun)")
-    if markers.get("_gave_energy"):
-        badges.append("Gave Energy")
     return badges
 
 
 def _serialize_basic_card(card: CardInstance) -> dict[str, Any]:
     eff = card.effective_definition
-    meta = get_card_meta(eff.slug)
+    meta = get_card_meta(card.definition.slug)
     return {
         "instance_id": card.instance_id,
         "slug": card.definition.slug,
@@ -94,7 +92,7 @@ def _serialize_basic_card(card: CardInstance) -> dict[str, Any]:
         "base_fun": eff.base_fun,
         "effect": meta.effect,
         "flavor": meta.flavor,
-        "has_tomorrow_action": bool(card.effective_behavior.has_tomorrow_action),
+        "has_tomorrow_action": bool(card.definition.behavior.has_tomorrow_action),
     }
 
 

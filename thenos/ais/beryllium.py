@@ -436,11 +436,11 @@ def _beryllium_quick_card_desirability(
         e_per = _istanbul_energy_per_discard(card)
         other_cnt = sum(1 for hc in player.hand if hc is not card)
         has_e_or_empty_sink = any(
-            _effective_card_title(hc) in {"Kayak", "Decaf", "Wakesurf"}
+            _effective_card_title(hc) in {"Kayak", "Decaf", "Ultimate Frisbee"}
             for hc in player.hand
             if hc is not card
         ) or any(
-            _effective_card_title(pc) in {"Decaf", "Wakesurf"}
+            _effective_card_title(pc) in {"Decaf", "Ultimate Frisbee"}
             for pc in player.played_today
         )
         disc_est = min(
@@ -552,23 +552,10 @@ def _beryllium_quick_card_desirability(
             for other in player.hand
         )
         val += 3.2 if has_combo else 2.2
-    elif title == "Ski on Shoulders":
-        if game.day >= 2:
-            opps_strictly_ahead = sum(
-                1
-                for idx, opp in enumerate(game.players)
-                if idx != player_index and opp.fun > player.fun
-            )
-            if opps_strictly_ahead >= 2:
-                val += 3.4
-            elif days_left >= 1 and opps_strictly_ahead >= 1:
-                val += 1.6
-        elif days_left >= 1:
-            val += 1.8
     elif prof.conditional_fun_bonus > 0 and not prof.is_multi_scaler:
         val += min(prof.conditional_fun_bonus, 5) * 0.55
 
-    if title in {"Drop a Ski", "Wakesurf"} and len(player.hand) >= 5:
+    if title in {"Drop a Ski", "Ultimate Frisbee"} and len(player.hand) >= 5:
         if not any(
             other.definition.title
             in {"Paddleboard", "Navy SEALing", "Istanbul", "Scrabble"}
@@ -954,10 +941,10 @@ def _contextual_copy_value(
     elif title == "Istanbul":
         e_per = _istanbul_energy_per_discard(printed_option)
         has_e_sink = any(
-            _effective_card_title(hc) in {"Kayak", "Decaf", "Wakesurf"}
+            _effective_card_title(hc) in {"Kayak", "Decaf", "Ultimate Frisbee"}
             for hc in player.hand
         ) or any(
-            _effective_card_title(pc) in {"Decaf", "Wakesurf"}
+            _effective_card_title(pc) in {"Decaf", "Ultimate Frisbee"}
             for pc in player.played_today
         )
         disc_est = min(
@@ -1260,10 +1247,10 @@ def _evaluate_istanbul_discards(
         for pos, c in enumerate(orig_played)
         if _effective_card_title(c) == "Wrestle the Kids"
     )
-    wakesurf_played = sum(
+    ult_frisbee_played = sum(
         _prior_card_mult(pos, c)
         for pos, c in enumerate(orig_played)
-        if _effective_card_title(c) == "Wakesurf"
+        if _effective_card_title(c) == "Ultimate Frisbee"
     )
     slalom_played = sum(
         _prior_card_mult(pos, c)
@@ -1335,7 +1322,7 @@ def _evaluate_istanbul_discards(
                     )
                     else future_mult
                 )
-                if title not in {"Wakesurf", "Drop a Ski"}:
+                if title not in {"Ultimate Frisbee", "Drop a Ski"}:
                     player.hand = []
                 own_fun = sim.card_fun(player_index, c)
                 base_board_fun = float(own_fun + prior_delta)
@@ -1355,18 +1342,7 @@ def _evaluate_istanbul_discards(
                 else prof.immediate_fun_gain * c_mult
             )
             g_val = base_board_fun + imm_fun_bonus
-            if title == "San Juan":
-                if any(
-                    not opp.asleep
-                    and len(opp.played_today) <= 2
-                    and not any(
-                        "Board Game" in oc.tags for oc in opp.played_today
-                    )
-                    for idx, opp in enumerate(sim.players)
-                    if idx != player_index
-                ):
-                    g_val += 2.2 * c_mult
-            elif title in {"Quacks", "Poker"}:
+            if title in {"Quacks", "Poker"}:
                 g_val += 1.8 * c_mult
             elif title == "Bohnanza":
                 if any(
@@ -1539,7 +1515,7 @@ def _evaluate_istanbul_discards(
             today_val = 0.0
             decaf_w = decaf_played
             wrestle_w = wrestle_played
-            wakesurf_w = wakesurf_played
+            ult_frisbee_w = ult_frisbee_played
             slalom_w = slalom_played
             kayak_w = 0.0
             extra_draws = post_draws
@@ -1630,8 +1606,8 @@ def _evaluate_istanbul_discards(
                     proj_sink = max(0, cur_e - costs[idx]) * cm
                 elif t == "Wrestle the Kids":
                     proj_sink = max(0, len(unplayed) - 1) * cm
-                elif t == "Wakesurf" and (len(unplayed) - 1) == 0:
-                    proj_sink = 6.0 * cm
+                elif t == "Ultimate Frisbee" and (len(unplayed) - 1) == 0:
+                    proj_sink = 5.0 * cm
                 elif t == "Drop a Ski" and (len(unplayed) - 1) == 1:
                     proj_sink = 5.0 * cm
 
@@ -1659,8 +1635,8 @@ def _evaluate_istanbul_discards(
                     decaf_w += cm
                 elif t == "Wrestle the Kids":
                     wrestle_w += cm
-                elif t == "Wakesurf":
-                    wakesurf_w += cm
+                elif t == "Ultimate Frisbee":
+                    ult_frisbee_w += cm
                 elif t == "Drop a Ski":
                     slalom_w += cm
 
@@ -1678,8 +1654,8 @@ def _evaluate_istanbul_discards(
             m_rem = len(unplayed)
             if wrestle_w > 0:
                 today_val += wrestle_w * m_rem
-            if wakesurf_w > 0 and m_rem == 0:
-                today_val += wakesurf_w * 6.0
+            if ult_frisbee_w > 0 and m_rem == 0:
+                today_val += ult_frisbee_w * 5.0
             if slalom_w > 0 and m_rem == 1:
                 today_val += slalom_w * 5.0
 
@@ -1928,7 +1904,7 @@ class _BerylliumEvalAI(_EvalPlayerAI):
             base_thresh = 4.5 if "Epic Prank" in action else 3.5
             if is_doubled:
                 base_thresh *= 1.8
-            if any(c.title == "Wakesurf" for c in player.played_today) or (
+            if any(c.title == "Ultimate Frisbee" for c in player.played_today) or (
                 any(c.title == "Drop a Ski" for c in player.played_today)
                 and len(player.hand) == 2
             ):
@@ -2683,10 +2659,9 @@ class BerylliumBrain(ArgonBrain):
                     c.markers.get("energy_cubes", 0),
                     getattr(c.markers.get("target_card"), "instance_id", None),
                     c.markers.get("target_player_index"),
-                    bool(c.markers.get("_ski_on_shoulders_energy_cube")),
                 )
                 if c.markers
-                else (c.definition.title, c.definition.title, 0, None, None, False)
+                else (c.definition.title, c.definition.title, 0, None, None)
                 for c in p.played_today
             ),
             tuple(sorted(c.definition.title for c in p.hand)),
@@ -3444,19 +3419,6 @@ class BerylliumBrain(ArgonBrain):
                     )
                     bucket = 2 if has_bg_setup else 1
                     desirability += 2.2
-            elif title == "San Juan":
-                urgent_target = any(
-                    not opp.asleep
-                    and len(opp.played_today) == 2
-                    and not any(
-                        "Board Game" in oc.tags for oc in opp.played_today
-                    )
-                    for idx, opp in enumerate(sim.players)
-                    if idx != player_index
-                )
-                if urgent_target:
-                    bucket = 1
-                    desirability += 2.2
             elif title == "Cities and Knights" and len(player.hand) >= 2:
                 bucket = 5
             elif title == "Address the Food":
@@ -3501,13 +3463,13 @@ class BerylliumBrain(ArgonBrain):
                         other_cost > player.energy - cost
                         or any(
                             _effective_card_title(other)
-                            in {"Kayak", "Decaf", "Wakesurf", "Drop a Ski"}
+                            in {"Kayak", "Decaf", "Ultimate Frisbee", "Drop a Ski"}
                             for other in player.hand
                             if other is not card
                         )
                         or any(
                             _effective_card_title(pc)
-                            in {"Decaf", "Wakesurf", "Drop a Ski"}
+                            in {"Decaf", "Ultimate Frisbee", "Drop a Ski"}
                             for pc in player.played_today
                         )
                     ):
@@ -3810,7 +3772,7 @@ class BerylliumBrain(ArgonBrain):
                     for c in t_sim.players[player_index].played_today
                     if c.effective_behavior.has_tomorrow_action
                     or _effective_card_title(c)
-                    in {"Chuck a Frisbee", "Scout Other Cottages"}
+                    in {"Chuck a Frisbee", "Ultimate Frisbee", "Scout Other Cottages"}
                 ),
             )
             for _, _, t_sim in contenders
@@ -4133,14 +4095,6 @@ class BerylliumBrain(ArgonBrain):
                         )
                 elif eff_title == "Puerto Rico":
                     today_total_fun -= 1.2
-                elif eff_title == "San Juan":
-                    t_idx = c.markers.get("target_player_index")
-                    if (
-                        isinstance(t_idx, int)
-                        and t_idx != player_index
-                        and not players[t_idx].asleep
-                    ):
-                        today_total_fun -= 1.4
                 elif eff_title == "Cheesy Phone Game":
                     relax_opps = sum(
                         1
@@ -4522,15 +4476,6 @@ class BerylliumBrain(ArgonBrain):
                         raw_val += 4.50
                     elif days_left >= 2:
                         raw_val += 3.50
-                elif c_title == "Ski on Shoulders" and days_left >= 1:
-                    opps_ahead = sum(
-                        1
-                        for idx, opp in enumerate(sim.players)
-                        if idx != player_index and opp.fun >= player.fun
-                    )
-                    if opps_ahead >= 2:
-                        is_synergy_piece = True
-                        raw_val += 3.60
                 elif (
                     c_title == "Epic Prank"
                     and days_left >= 1

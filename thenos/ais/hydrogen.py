@@ -86,9 +86,11 @@ from thenos.cards.energy_effects import (
 from thenos.cards.events import (
     ChristmasNameDrawBehavior,
     PhotoShootBehavior,
-    SingSongBehavior,
 )
-from thenos.cards.exercise import ChuckAFrisbeeBehavior
+from thenos.cards.exercise import (
+    ChuckAFrisbeeBehavior,
+    UltimateFrisbeeBehavior,
+)
 from thenos.cards.food import BublyBehavior
 from thenos.cards.fun_effects import (
     FunAndEnergyForAllCardsAfterBehavior,
@@ -219,6 +221,7 @@ _PF_HAS_FUN_VAL = 1 << 31
 _PF_HAS_PHOTO_TOM_DAY_FUN = 1 << 32
 _PF_HAS_GENERIC_TOM_PLAY = 1 << 33
 _PF_HAS_BLIND_QP = 1 << 34
+_PF_HAS_NONADD_NEXT_TOM = 1 << 35
 
 _MASK_TO_PACKED_CNT: tuple[int, ...] = tuple(
     sum(1 << (b << 3) for b in range(8) if (m & (1 << b))) for m in range(256)
@@ -242,7 +245,6 @@ _FV_GENERIC = 3
 # Compiled modify_own_energy_cost opcodes
 _OCM_NONE = 0
 _OCM_CLASSIC_BOOK = 1
-_OCM_SING_SONG = 2
 _OCM_GENERIC = 3
 
 # Compiled commutativity opcodes for search-tree deduplication
@@ -307,9 +309,8 @@ _CQ_BOUGIE_COFFEE_MACHINE = 5
 _CQ_MEDICAL_ADVICE = 6
 _CQ_SCOUT_OTHER_COTTAGES = 7
 _CQ_BOHNANZA = 8
-_CQ_SKI_ON_SHOULDERS = 9
 _CQ_CHEESY_PHONE_GAME = 10
-_CQ_WAKESURF = 11
+_CQ_ULTIMATE_FRISBEE = 11
 _CQ_SLALOM_START = 12
 
 _CQ_BY_TITLE: dict[str, int] = {
@@ -320,9 +321,8 @@ _CQ_BY_TITLE: dict[str, int] = {
     "Medical Advice": _CQ_MEDICAL_ADVICE,
     "Scout Other Cottages": _CQ_SCOUT_OTHER_COTTAGES,
     "Bohnanza": _CQ_BOHNANZA,
-    "Ski on Shoulders": _CQ_SKI_ON_SHOULDERS,
     "Cheesy Phone Game": _CQ_CHEESY_PHONE_GAME,
-    "Wakesurf": _CQ_WAKESURF,
+    "Ultimate Frisbee": _CQ_ULTIMATE_FRISBEE,
     "Drop a Ski": _CQ_SLALOM_START,
 }
 
@@ -402,7 +402,6 @@ _RD1_BY_TITLE: dict[str, int] = {
 
 _RD2_NONE = 0
 _RD2_ASSORTED_CUTLERY = 1
-_RD2_SKI_ON_SHOULDERS = 2
 _RD2_ADVENTURE_RACE = 3
 _RD2_WURSTCHEN = 4
 _RD2_MEDICAL_ADVICE = 5
@@ -410,11 +409,10 @@ _RD2_EMPTY_HAND_PAIR = 6
 
 _RD2_BY_TITLE: dict[str, int] = {
     "Assorted Cutlery": _RD2_ASSORTED_CUTLERY,
-    "Ski on Shoulders": _RD2_SKI_ON_SHOULDERS,
     "Adventure Race": _RD2_ADVENTURE_RACE,
     "Würstchen": _RD2_WURSTCHEN,
     "Medical Advice": _RD2_MEDICAL_ADVICE,
-    "Wakesurf": _RD2_EMPTY_HAND_PAIR,
+    "Ultimate Frisbee": _RD2_EMPTY_HAND_PAIR,
     "Drop a Ski": _RD2_EMPTY_HAND_PAIR,
 }
 
@@ -435,7 +433,7 @@ _DUMP_HELPER_TITLES: frozenset[str] = frozenset(
     {"Navy SEALing", "Istanbul", "Scrabble"}
 )
 _ISTANBUL_SINK_HAND_TITLES: frozenset[str] = frozenset(
-    {"Kayak", "Decaf", "Wakesurf", "Adventure Race", "Wakeboard"}
+    {"Kayak", "Decaf", "Ultimate Frisbee", "Adventure Race", "Wakeboard"}
 )
 _ISTANBUL_SIMPLE_MARKER_KEYS: frozenset[str] = frozenset(
     {"_gave_energy", "_all_tags"}
@@ -445,7 +443,6 @@ _SIG_MARKER_KEYS: frozenset[str] = frozenset(
     {
         "_copied_definition",
         "energy_cubes",
-        "_ski_on_shoulders_energy_cube",
         "discarded_card",
         "discarded_item",
         "target_card",
@@ -470,10 +467,9 @@ _COMM_PLAIN_EXTRA_SLUGS: frozenset[str] = frozenset(
         "newfangled-tres-fute",
         "play-with-the-kids",
         "rouladen",
-        "sing-song",
         "solo",
         "trekking-through-history",
-        "wakesurf",
+        "ultimate-frisbee",
         "wrestle-the-kids",
     }
 )
@@ -495,9 +491,6 @@ _ISTANBUL_OPP_SENSITIVE_SLUGS: frozenset[str] = frozenset(
         "fit-to-print",
         "group-dinner",
         "play-with-the-kids",
-        "san-juan",
-        "sing-song",
-        "ski-on-shoulders",
     }
 )
 _SUITCASE_TOUCH_TITLES: frozenset[str] = frozenset(
@@ -522,7 +515,6 @@ _OQ_NONE = 0
 _OQ_NOS_BOOK = 2
 _OQ_EPIC_DUELS = 3
 _OQ_GROUP_DINNER = 4
-_OQ_SING_SONG = 5
 _OQ_THE_CREW = 6
 _OQ_WEDDING_ANNIVERSARY = 7
 _OQ_MEDICAL_ADVICE = 8
@@ -533,7 +525,6 @@ _OQ_QUACKS = 12
 _OQ_POKER = 13
 _OQ_SHIRT_SCRABBLE = 14
 _OQ_SOLO = 15
-_OQ_SAN_JUAN = 16
 _OQ_CITIES_AND_KNIGHTS = 17
 _OQ_ADDRESS_THE_FOOD = 18
 _OQ_SUITCASE_SWEEPER_2 = 19
@@ -550,7 +541,6 @@ _OQ_BY_TITLE: dict[str, int] = {
     "Nos Book": _OQ_NOS_BOOK,
     "Epic Duels": _OQ_EPIC_DUELS,
     "Group Dinner": _OQ_GROUP_DINNER,
-    "Sing Song": _OQ_SING_SONG,
     "The Crew": _OQ_THE_CREW,
     "Wedding Anniversary": _OQ_WEDDING_ANNIVERSARY,
     "Medical Advice": _OQ_MEDICAL_ADVICE,
@@ -565,7 +555,6 @@ _OQ_BY_TITLE: dict[str, int] = {
     "Last Year's Shirt": _OQ_LAST_YEARS_SHIRT,
     "Scrabble": _OQ_SHIRT_SCRABBLE,
     "Solo": _OQ_SOLO,
-    "San Juan": _OQ_SAN_JUAN,
     "Cities and Knights": _OQ_CITIES_AND_KNIGHTS,
     "Address the Food": _OQ_ADDRESS_THE_FOOD,
     "Treat Store Run": _OQ_SUITCASE_SWEEPER_2,
@@ -1051,6 +1040,7 @@ def _build_defn_meta(
                 and bt
                 not in (
                     ChuckAFrisbeeBehavior,
+                    UltimateFrisbeeBehavior,
                     NosShirtBehavior,
                     DatesFirstNosBehavior,
                     EpicPrankBehavior,
@@ -1133,6 +1123,8 @@ def _build_defn_meta(
         tom_flags |= _PF_HAS_TOM_FUN_MOD
         if tmf_kind == _TMF_GENERIC:
             tom_flags |= _PF_HAS_CUSTOM_TOM_FUN_MOD
+    if has_tomorrow_action and tmf_kind in (_TMF_GENERIC, _TMF_FIRST_MUL2):
+        played_flags |= _PF_HAS_NONADD_NEXT_TOM
     if (
         tmf_kind in (_TMF_FIRST_OUTDOORS, _TMF_FIRST_MUL2, _TMF_GENERIC)
         or tcm_kind == _CM_GENERIC
@@ -1329,7 +1321,6 @@ def _build_defn_meta(
             "Couch Tube",
             "Cheesy Phone Game",
             "Assorted Cutlery",
-            "Ski on Shoulders",
         }
     )
     can_esup_h = (
@@ -1386,8 +1377,6 @@ def _build_defn_meta(
         ocm_kind = _OCM_NONE
     elif bt is ClassicBookBehavior:
         ocm_kind = _OCM_CLASSIC_BOOK
-    elif bt is SingSongBehavior:
-        ocm_kind = _OCM_SING_SONG
     else:
         ocm_kind = _OCM_GENERIC
 
@@ -1538,6 +1527,7 @@ def _build_defn_meta(
                 | _PF_HAS_PICK
                 | _PF_HAS_ALLOWS_E
                 | _PF_HAS_END_DAY
+                | _PF_HAS_NONADD_NEXT_TOM
             )
         )
     )
@@ -1670,7 +1660,7 @@ def _build_defn_meta(
         quick_tom_extra=q_tom_extra,
         is_fodder_plain=(defn.base_fun <= 0 and not prof.goes_to_tomorrow),
         is_sink_hand=(title in _ISTANBUL_SINK_HAND_TITLES),
-        is_sink_played=(title in {"Decaf", "Wakesurf"}),
+        is_sink_played=(title in {"Decaf", "Ultimate Frisbee"}),
         is_dump_helper=(title in _DUMP_HELPER_TITLES),
         is_baf_sink=(
             defn.cost == 0
@@ -3290,7 +3280,7 @@ def _hydrogen_quick_card_desirability(
                 break
         if not has_e_or_empty_sink:
             for pc in played_today:
-                if _effective_card_title(pc) in {"Decaf", "Wakesurf"}:
+                if _effective_card_title(pc) in {"Decaf", "Ultimate Frisbee"}:
                     has_e_or_empty_sink = True
                     break
         disc_est = (
@@ -3571,27 +3561,11 @@ def _hydrogen_quick_card_desirability(
                     ) <= 0 and not _beryllium_build_profile(c).goes_to_tomorrow:
                         fodder_cnt += 1
             val += 1.15 + 0.65 * (fodder_cnt if fodder_cnt < 3 else 3)
-        elif c_qcode == _CQ_SKI_ON_SHOULDERS:
-            if game.day >= 2:
-                p_fun = player.fun
-                players = game.players
-                opps_strictly_ahead = 0
-                for idx in range(4):
-                    if idx != player_index and players[idx].fun > p_fun:
-                        opps_strictly_ahead += 1
-                if opps_strictly_ahead >= 2:
-                    val += 2.1
-                elif days_left >= 1 and opps_strictly_ahead == 1:
-                    val += 0.4
-                else:
-                    val -= 0.5
-            else:
-                val += 0.3
         elif c_qcode == _CQ_CHEESY_PHONE_GAME:
             val += 1.05
-        elif c_qcode == _CQ_WAKESURF or c_qcode == _CQ_SLALOM_START:
+        elif c_qcode == _CQ_ULTIMATE_FRISBEE or c_qcode == _CQ_SLALOM_START:
             if not is_zeroed:
-                val += 2.20 if c_qcode == _CQ_WAKESURF else 2.00
+                val += 2.20 if c_qcode == _CQ_ULTIMATE_FRISBEE else 2.00
             if hand_len >= 4:
                 if _ctx is not None:
                     has_helper = _ctx.has_dump_helper_hand
@@ -4774,7 +4748,7 @@ def _evaluate_istanbul_discards_fast(
     future_mult = float(2 ** len(baf_positions))
     decaf_played = 0.0
     wrestle_played = 0.0
-    wakesurf_played = 0.0
+    ult_frisbee_played = 0.0
     slalom_played = 0.0
     paddleboat_played = 0.0
     prior_gave_energy = pending_post_e > 0
@@ -4786,8 +4760,8 @@ def _evaluate_istanbul_discards_fast(
             decaf_played += _prior_card_mult(pos, pc)
         elif pt == "Wrestle the Kids":
             wrestle_played += _prior_card_mult(pos, pc)
-        elif pt == "Wakesurf":
-            wakesurf_played += _prior_card_mult(pos, pc)
+        elif pt == "Ultimate Frisbee":
+            ult_frisbee_played += _prior_card_mult(pos, pc)
         elif pt == "Drop a Ski":
             slalom_played += _prior_card_mult(pos, pc)
         elif pt == "Paddleboat":
@@ -4853,7 +4827,7 @@ def _evaluate_istanbul_discards_fast(
         )
         no_hand_size_played = (
             wrestle_played == 0.0
-            and wakesurf_played == 0.0
+            and ult_frisbee_played == 0.0
             and slalom_played == 0.0
         )
 
@@ -4899,7 +4873,7 @@ def _evaluate_istanbul_discards_fast(
                 and not c_meta.has_fun_val
                 and not c_meta.after_all_tags
                 and not c_meta.has_granted_after_tags
-                and title != "Wakesurf"
+                and title != "Ultimate Frisbee"
                 and title != "Drop a Ski"
                 and title != "Wingspan"
             ):
@@ -4925,7 +4899,7 @@ def _evaluate_istanbul_discards_fast(
                 try:
                     player.energy = 0
                     player.hand = neutral_pair
-                    if is_hsim and title not in {"Wakesurf", "Drop a Ski"}:
+                    if is_hsim and title not in {"Ultimate Frisbee", "Drop a Ski"}:
                         if no_hand_size_played:
                             player.hand = []
                             total_with_c = sim.score_played_today_fast(player_index)[0]  # type: ignore[attr-defined]
@@ -4962,7 +4936,7 @@ def _evaluate_istanbul_discards_fast(
                             )
                             else future_mult
                         )
-                        if title not in {"Wakesurf", "Drop a Ski"}:
+                        if title not in {"Ultimate Frisbee", "Drop a Ski"}:
                             player.hand = []
                         own_fun = sim.card_fun(player_index, c)
                         base_board_fun = float(own_fun + prior_delta)
@@ -4992,18 +4966,7 @@ def _evaluate_istanbul_discards_fast(
                 else prof.immediate_fun_gain * c_mult
             )
             g_val = base_board_fun + imm_fun_bonus
-            if title == "San Juan":
-                if any(
-                    not opp.asleep
-                    and len(opp.played_today) <= 2
-                    and not any(
-                        "Board Game" in oc.tags for oc in opp.played_today
-                    )
-                    for idx_o, opp in enumerate(sim.players)
-                    if idx_o != player_index
-                ):
-                    g_val += 2.2 * c_mult
-            elif title == "Quacks" or title == "Poker":
+            if title == "Quacks" or title == "Poker":
                 g_val += 1.8 * c_mult
             elif title == "Bohnanza":
                 if any(
@@ -5106,7 +5069,7 @@ def _evaluate_istanbul_discards_fast(
             static_ramp.append(p.immediate_energy_gain)
             ramp_mode.append(0)
 
-    # Integer codes: 0=other, 1=Kayak, 2=Decaf, 3=Bubly, 4=Wrestle, 6=Wakesurf, 7=DropASki, 8=Pudding
+    # Integer codes: 0=other, 1=Kayak, 2=Decaf, 3=Bubly, 4=Wrestle, 6=UltimateFrisbee, 7=DropASki, 8=Pudding
     ist_kinds: list[int] = []
     has_any_kdb = False
     for t in titles:
@@ -5121,7 +5084,7 @@ def _evaluate_istanbul_discards_fast(
             has_any_kdb = True
         elif t == "Wrestle the Kids":
             ist_kinds.append(4)
-        elif t == "Wakesurf":
+        elif t == "Ultimate Frisbee":
             ist_kinds.append(6)
         elif t == "Drop a Ski":
             ist_kinds.append(7)
@@ -5351,7 +5314,7 @@ def _evaluate_istanbul_discards_fast(
     ) -> float:
         decaf_w = decaf_played
         wrestle_w = wrestle_played
-        wakesurf_w = wakesurf_played
+        ult_frisbee_w = ult_frisbee_played
         slalom_w = slalom_played
         kayak_w = 0.0
         for idx_u in order:
@@ -5403,7 +5366,7 @@ def _evaluate_istanbul_discards_fast(
                 elif ik == 4:
                     wrestle_w += cm
                 elif ik == 6:
-                    wakesurf_w += cm
+                    ult_frisbee_w += cm
                 elif ik == 7:
                     slalom_w += cm
 
@@ -5419,8 +5382,8 @@ def _evaluate_istanbul_discards_fast(
 
         if wrestle_w > 0.0:
             today_val += wrestle_w * m_rem
-        if wakesurf_w > 0.0 and m_rem == 0:
-            today_val += wakesurf_w * 6.0
+        if ult_frisbee_w > 0.0 and m_rem == 0:
+            today_val += ult_frisbee_w * 5.0
         if slalom_w > 0.0 and m_rem == 1:
             today_val += slalom_w * 5.0
 
@@ -6780,7 +6743,7 @@ class _HydrogenEvalAI(_CarbonEvalAI):
                 ct = _effective_card_title(c)
                 if ct == "Paddleboat":
                     paddleboat_bonus += 2.0
-                elif ct == "Wakesurf" or ct == "Drop a Ski":
+                elif ct == "Ultimate Frisbee" or ct == "Drop a Ski":
                     want_empty_hand = True
                 elif ct == "Wrestle the Kids":
                     has_eod_hand = True
@@ -7204,7 +7167,6 @@ def _compute_player_board_flags(p: PlayerState) -> int:
             else:
                 if (
                     pm.get("energy_cubes")
-                    or pm.get("_ski_on_shoulders_energy_cube")
                     or pm.get("discarded_card")
                     or pm.get("discarded_item") is not None
                     or pm.get("target_card") is not None
@@ -7299,7 +7261,7 @@ def _inline_own_cost_mod(
     meta_by_slug: dict[str, _HydrogenDefnMeta],
     not_in_played: bool,
 ) -> int:
-    """Inline Classic Book and Sing Song own-cost modifiers without Python method dispatch."""
+    """Inline Classic Book own-cost modifier without Python method dispatch."""
     ocm = c_meta.own_cost_mod_kind
     if (
         ocm == _OCM_CLASSIC_BOOK
@@ -7321,28 +7283,6 @@ def _inline_own_cost_mod(
             elif meta_by_slug[pc.definition.slug].tag_mask & _MASK_RELAX:
                 relax_cnt += 1
         return cost - relax_cnt
-    if ocm == _OCM_SING_SONG and is_canon:
-        soc_opps = 0
-        for opp in sim.players:
-            if opp is player:
-                continue
-            for oc in opp.played_today:
-                om = oc.markers
-                if not om:
-                    if meta_by_slug[oc.definition.slug].tag_mask & _MASK_SOCIAL:
-                        soc_opps += 1
-                        break
-                elif "_all_tags" in om and om["_all_tags"]:
-                    soc_opps += 1
-                    break
-                elif "_extra_tags" in om and om["_extra_tags"]:
-                    if "Social" in oc.tags:
-                        soc_opps += 1
-                        break
-                elif meta_by_slug[oc.definition.slug].tag_mask & _MASK_SOCIAL:
-                    soc_opps += 1
-                    break
-        return cost - soc_opps
     return c_meta.beh.modify_own_energy_cost(sim, player, card, cost)
 
 
@@ -7949,7 +7889,6 @@ def _get_hydrogen_sim_game_cls() -> type:
                     )
                 elif not _SIG_MARKER_KEYS.isdisjoint(cm) and (
                     cm.get("energy_cubes")
-                    or cm.get("_ski_on_shoulders_energy_cube")
                     or cm.get("discarded_card")
                     or cm.get("discarded_item") is not None
                     or cm.get("target_card") is not None
@@ -11062,6 +11001,7 @@ def _hydrogen_copy_game(src: Game) -> Game:
     sim._fun_at_start_of_day = src._fun_at_start_of_day
     sim._fun_scored_today = src._fun_scored_today
     sim._end_day_played_tags = src._end_day_played_tags
+    sim._end_day_hand_empty = src._end_day_hand_empty
     sim._scored_card_fun = None
     return sim
 
@@ -12044,7 +11984,6 @@ class HydrogenAI(CarbonAI):
                 elif (
                     "_copied_definition" not in m
                     and not m.get("energy_cubes")
-                    and not m.get("_ski_on_shoulders_energy_cube")
                     and not m.get("discarded_card")
                     and m.get("discarded_item") is None
                     and m.get("target_card") is None
@@ -12059,7 +11998,6 @@ class HydrogenAI(CarbonAI):
                             m.get("energy_cubes", 0),
                             getattr(m.get("target_card"), "instance_id", None),
                             m.get("target_player_index"),
-                            bool(m.get("_ski_on_shoulders_energy_cube")),
                             bool(m.get("discarded_card")),
                             getattr(m.get("discarded_item"), "instance_id", None),
                         )
@@ -13136,9 +13074,6 @@ class HydrogenAI(CarbonAI):
                         desirability += 3.8
                 elif oq == _OQ_GROUP_DINNER:
                     bucket = 1
-                elif oq == _OQ_SING_SONG:
-                    if awake_opps > 0 and cost >= 2:
-                        bucket = 5
                 elif oq == _OQ_THE_CREW:
                     if awake_opps > 0:
                         bg_opps = 0
@@ -13303,19 +13238,6 @@ class HydrogenAI(CarbonAI):
                         desirability += 2.0
                     else:
                         bucket = 4
-                elif oq == _OQ_SAN_JUAN:
-                    urgent_target = any(
-                        not opp.asleep
-                        and len(opp.played_today) == 2
-                        and not any(
-                            "Board Game" in oc.tags for oc in opp.played_today
-                        )
-                        for idx, opp in enumerate(players)
-                        if idx != player_index
-                    )
-                    if urgent_target:
-                        bucket = 1
-                        desirability += 2.2
                 elif oq == _OQ_CITIES_AND_KNIGHTS:
                     if sim.day < DAY_COUNT and cities_and_knights_condition_met(
                         [*(pc.tags for pc in played_today), *(hc.tags for hc in hand)]
@@ -13468,13 +13390,13 @@ class HydrogenAI(CarbonAI):
                             other_cost > player.energy - cost
                             or any(
                                 _effective_card_title(other)
-                                in {"Kayak", "Decaf", "Wakesurf", "Drop a Ski"}
+                                in {"Kayak", "Decaf", "Ultimate Frisbee", "Drop a Ski"}
                                 for other in hand
                                 if other is not card
                             )
                             or any(
                                 _effective_card_title(pc)
-                                in {"Decaf", "Wakesurf", "Drop a Ski"}
+                                in {"Decaf", "Ultimate Frisbee", "Drop a Ski"}
                                 for pc in played_today
                             )
                         ):
@@ -14030,6 +13952,7 @@ class HydrogenAI(CarbonAI):
                     or _effective_card_title(c)
                     in {
                         "Chuck a Frisbee",
+                        "Ultimate Frisbee",
                         "Scout Other Cottages",
                         "Cities and Knights",
                         "Nos Shirt",
@@ -14437,14 +14360,6 @@ class HydrogenAI(CarbonAI):
                     today_total_fun -= 1.25
                 elif eff_title == "Scout Other Cottages":
                     today_total_fun -= 0.40 * awake_opps
-                elif eff_title == "San Juan":
-                    t_idx = c.markers.get("target_player_index")
-                    if (
-                        isinstance(t_idx, int)
-                        and t_idx != player_index
-                        and not players[t_idx].asleep
-                    ):
-                        today_total_fun -= 1.4
                 elif eff_title == "Cheesy Phone Game":
                     relax_opps = 0
                     for idx in range(4):
@@ -14515,15 +14430,12 @@ class HydrogenAI(CarbonAI):
             all_tags_canonical = _ALL_CANONICAL_META_TAGS_OK
             if hand:
                 hand_slugs = tuple([hc.definition.slug for hc in hand])
-                has_ski_shoulders = "ski-on-shoulders" in hand_slugs
             else:
                 hand_slugs = ()
-                has_ski_shoulders = False
         elif hand:
             meta_by_id = _HYDROGEN_META_BY_DEFN_ID
             h_metas_tmp: list[_HydrogenDefnMeta] = []
             slug_list: list[str] = []
-            has_ski_shoulders = False
             can_cache = True
             for hc in hand:
                 if not _is_plain_hand_markers(hc.markers):
@@ -14536,10 +14448,7 @@ class HydrogenAI(CarbonAI):
                 if not meta.tags_canonical or not meta.target_canonical:
                     all_tags_canonical = False
                 h_metas_tmp.append(meta)
-                s = meta.slug
-                slug_list.append(s)
-                if s == "ski-on-shoulders":
-                    has_ski_shoulders = True
+                slug_list.append(meta.slug)
             if can_cache:
                 hand_slugs = tuple(slug_list)
                 h_metas = h_metas_tmp
@@ -14548,7 +14457,6 @@ class HydrogenAI(CarbonAI):
         else:
             hand_slugs = ()
             can_cache = True
-            has_ski_shoulders = False
 
         tom_key: tuple = ()
         if can_cache and next_tomorrow_cards:
@@ -14605,7 +14513,6 @@ class HydrogenAI(CarbonAI):
 
         cache = self._reserve_eval_cache
         cache_key: tuple | None = None
-        ski_ahead_ge2: bool | None = None
         if can_cache:
             is_default_cfg = (
                 self.RESERVE_TOMORROW_WEIGHT == 0.74
@@ -14615,16 +14522,9 @@ class HydrogenAI(CarbonAI):
                 is HydrogenAI.RESERVE_SLOT_WEIGHTS_PLAIN
                 and self.RESERVE_SLOT_TAIL_WEIGHT == 0.06
             )
-            if is_default_cfg and not next_tomorrow_cards and not has_ski_shoulders:
+            if is_default_cfg and not next_tomorrow_cards:
                 cache_key = (days_left, player.character, hand_slugs)
             else:
-                if has_ski_shoulders:
-                    p_fun = player.fun
-                    opps_ahead_cnt = 0
-                    for idx, opp in enumerate(sim.players):
-                        if idx != player_index and opp.fun > p_fun:
-                            opps_ahead_cnt += 1
-                    ski_ahead_ge2 = opps_ahead_cnt >= 2
                 cfg_key = (
                     0
                     if is_default_cfg
@@ -14639,7 +14539,6 @@ class HydrogenAI(CarbonAI):
                     days_left,
                     cfg_key,
                     player.character,
-                    ski_ahead_ge2,
                     tom_key,
                     hand_slugs,
                 )
@@ -15102,23 +15001,6 @@ class HydrogenAI(CarbonAI):
                             raw_val += 4.50
                         elif days_left >= 2:
                             raw_val += 3.50
-                    elif (
-                        c_title == "Ski on Shoulders"
-                        and days_left >= 1
-                        and not is_zeroed
-                    ):
-                        if ski_ahead_ge2 is None:
-                            ski_ahead_ge2 = (
-                                sum(
-                                    1
-                                    for idx, opp in enumerate(sim.players)
-                                    if idx != player_index and opp.fun > player.fun
-                                )
-                                >= 2
-                            )
-                        if ski_ahead_ge2:
-                            is_synergy_piece = True
-                            raw_val += 3.60
                     elif c_meta.is_tomorrow_scaler and not pure_zero_target:
                         if days_left >= 2:
                             raw_val += 0.50 * c_meta.signed_match_benefit
@@ -15241,19 +15123,6 @@ class HydrogenAI(CarbonAI):
                                 - (1 if hm.is_cutlery_real_combo else 0)
                             ) == 0:
                                 extra -= 2.0 * rtw
-                        elif d2 == _RD2_SKI_ON_SHOULDERS:
-                            if ski_ahead_ge2 is None:
-                                ski_ahead_ge2 = (
-                                    sum(
-                                        1
-                                        for idx in range(4)
-                                        if idx != player_index
-                                        and sim.players[idx].fun > player.fun
-                                    )
-                                    >= 2
-                                )
-                            if not ski_ahead_ge2:
-                                extra -= 1.2 * rtw
                         elif d2 == _RD2_ADVENTURE_RACE:
                             sup = (
                                 tom_pos_energy_sum
@@ -15576,19 +15445,6 @@ class HydrogenAI(CarbonAI):
                     raw_val += 4.50
                 elif days_left >= 2:
                     raw_val += 3.50
-            elif c_title == "Ski on Shoulders" and days_left >= 1 and not is_zeroed:
-                if ski_ahead_ge2 is None:
-                    ski_ahead_ge2 = (
-                        sum(
-                            1
-                            for idx, opp in enumerate(sim.players)
-                            if idx != player_index and opp.fun > player.fun
-                        )
-                        >= 2
-                    )
-                if ski_ahead_ge2:
-                    is_synergy_piece = True
-                    raw_val += 3.60
             elif c_prof.is_tomorrow_scaler and not pure_zero_target:
                 if days_left >= 2:
                     raw_val += 0.50 * c_prof.signed_match_benefit
@@ -15754,19 +15610,6 @@ class HydrogenAI(CarbonAI):
                     )
                     if not has_real_combo:
                         extra -= 2.0 * rtw
-                elif h_title == "Ski on Shoulders":
-                    if ski_ahead_ge2 is None:
-                        ski_ahead_ge2 = (
-                            sum(
-                                1
-                                for idx in range(4)
-                                if idx != player_index
-                                and sim.players[idx].fun > player.fun
-                            )
-                            >= 2
-                        )
-                    if not ski_ahead_ge2:
-                        extra -= 1.2 * rtw
                 elif h_title == "Adventure Race":
                     sup = tom_pos_energy_sum
                     for other in hand:
@@ -15807,7 +15650,7 @@ class HydrogenAI(CarbonAI):
                         extra += 1.2 * rtw
                 elif h_title == "Medical Advice" and days_left >= 2:
                     extra += 1.8 * rtw
-                elif h_title in {"Wakesurf", "Drop a Ski"} and len(hand) >= 3:
+                elif h_title in {"Ultimate Frisbee", "Drop a Ski"} and len(hand) >= 3:
                     extra -= 0.9 * rtw
 
         res_val = val + extra

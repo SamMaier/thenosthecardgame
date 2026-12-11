@@ -76,7 +76,6 @@ from thenos.ais.hydrogen import (
     _MF_NTH_TAG_MUL2,
     _MF_OTHER_TAGS_ADD,
     _OCM_CLASSIC_BOOK,
-    _OCM_SING_SONG,
     _PF_ALL_TAGS,
     _PF_GAVE_ENERGY,
     _PF_HAS_ACQUIRE,
@@ -100,6 +99,7 @@ from thenos.ais.hydrogen import (
     _PF_HAS_NEW_AWAKE_OPP,
     _PF_HAS_NEXT_TAG_MOD,
     _PF_HAS_NONADD_FUN_MOD,
+    _PF_HAS_NONADD_NEXT_TOM,
     _PF_HAS_PHOTO_TOM_DAY_FUN,
     _PF_HAS_PICK,
     _PF_HAS_PLAYED_COST_MOD,
@@ -159,7 +159,10 @@ from thenos.cards.basic import (
 from thenos.cards.copy_effects import NosShirtBehavior
 from thenos.cards.energy_effects import RouladenBehavior
 from thenos.cards.events import PhotoShootBehavior
-from thenos.cards.exercise import ChuckAFrisbeeBehavior
+from thenos.cards.exercise import (
+    ChuckAFrisbeeBehavior,
+    UltimateFrisbeeBehavior,
+)
 from thenos.cards.social import (
     DatesFirstNosBehavior,
     ScoutTheOtherCottagesBehavior,
@@ -184,6 +187,7 @@ _SAFE_COMM_PREFIX_EXCLUDE: int = (
     _PF_HAS_COPIED
     | _PF_HAS_GENERIC_CARD_PLAY
     | _PF_HAS_CUSTOM_TOM_FUN_MOD
+    | _PF_HAS_NONADD_NEXT_TOM
 )
 _CANON_SIG_EXCLUDE_PF: int = (
     _PF_ALL_TAGS
@@ -192,6 +196,7 @@ _CANON_SIG_EXCLUDE_PF: int = (
     | _PF_HAS_SIG_MARKER
     | _PF_HAS_PICK
     | _PF_HAS_NONADD_FUN_MOD
+    | _PF_HAS_NONADD_NEXT_TOM
     | _PF_HAS_ALLOWS_E
     | _PF_HAS_CUSTOM_TOM_FUN_MOD
     | _PF_HAS_GENERIC_CARD_PLAY
@@ -364,7 +369,7 @@ def _build_inc_score_info(
                 dyn_fv_packed += 1
             elif pslug == "wrestle-the-kids":
                 dyn_fv_packed += 1 << 6
-            elif pslug == "wakesurf":
+            elif pslug == "ultimate-frisbee":
                 dyn_fv_packed += 1 << 12
             elif pslug == "drop-a-ski":
                 dyn_fv_packed += 1 << 18
@@ -530,9 +535,9 @@ def _compute_inc_pre_scored(
         if wrestle_c:
             delta -= wrestle_c
         if new_h_len == 0:
-            wakesurf_c = (dyn_fv_packed >> 12) & 0x3F
-            if wakesurf_c:
-                delta += 6 * wakesurf_c
+            ult_frisbee_c = (dyn_fv_packed >> 12) & 0x3F
+            if ult_frisbee_c:
+                delta += 5 * ult_frisbee_c
             drop_ski_c = (dyn_fv_packed >> 18) & 0x3F
             if drop_ski_c:
                 delta -= 5 * drop_ski_c
@@ -670,7 +675,6 @@ _INPLACE_OP_BY_SLUG: dict[str, int] = {
     "treat-store-run": 19,
     "fancy-floatie": 20,
     "bohnanza": 21,
-    "ski-on-shoulders": 22,
     "leftovers": 23,
     "pudding-chomeur": 24,
     "tell-a-story": 25,
@@ -774,22 +778,6 @@ def _resolve_inplace_on_play(
         return (0, 0, False, False, None)
     if op == 21:
         return (0, 0, False, False, None) if not s_played else None
-    if op == 22:
-        s_ps = state.players
-        my_f = s_player.fun
-        higher = 0
-        for o_i, opp in enumerate(s_ps):
-            if o_i != player_index and my_f < opp.fun:
-                higher += 1
-        if higher * 2 >= len(s_ps) - 1:
-            return (
-                0,
-                _PF_HAS_SIG_MARKER,
-                False,
-                False,
-                {"energy_cube": True, "_ski_on_shoulders_energy_cube": True},
-            )
-        return (0, 0, False, False, None)
     if op == 23:
         for pc in s_played:
             if "Food" in (pc.definition.tags if not pc.markers else pc.tags):
@@ -1323,7 +1311,6 @@ _OSMIUM_SLUG_WEIGHTS: dict[str, float] = {
     "read-the-radar": -0.652858,
     "risk": -0.228392,
     "rouladen": -0.080000,
-    "san-juan": -0.066760,
     "schwank": -1.036712,
     "scout-other-cottages": 0.032884,
     "scrabble": -0.288709,
@@ -1331,7 +1318,6 @@ _OSMIUM_SLUG_WEIGHTS: dict[str, float] = {
     "shady-spot": -2.290423,
     "sing-song": 0.035976,
     "ski-boat": -0.225525,
-    "ski-on-shoulders": -0.134483,
     "sleep-in": -0.651480,
     "solo": 0.650000,
     "spa-day": 0.273807,
@@ -1356,7 +1342,6 @@ _OSMIUM_SLUG_WEIGHTS: dict[str, float] = {
     "trekking-through-history": -1.215113,
     "tres-fute": -0.868853,
     "wakeboard": -0.564222,
-    "wakesurf": -1.182049,
     "water-trampoline": -1.228901,
     "water-volleyball": 0.087744,
     "waterski": -1.093430,
@@ -1487,7 +1472,6 @@ _OSMIUM_SLUG_D1_WEIGHTS: dict[str, float] = {
     "read-the-radar": -0.033005,
     "risk": -0.233915,
     "rouladen": 0.700000,
-    "san-juan": 0.585364,
     "schwank": 0.208598,
     "scout-other-cottages": -0.747114,
     "scrabble": 0.054752,
@@ -1495,7 +1479,6 @@ _OSMIUM_SLUG_D1_WEIGHTS: dict[str, float] = {
     "shady-spot": -0.278368,
     "sing-song": 0.253669,
     "ski-boat": 0.196335,
-    "ski-on-shoulders": -0.887746,
     "sleep-in": -0.978253,
     "solo": 0.350000,
     "spa-day": 0.018718,
@@ -1520,7 +1503,6 @@ _OSMIUM_SLUG_D1_WEIGHTS: dict[str, float] = {
     "trekking-through-history": -0.369084,
     "tres-fute": -0.512304,
     "wakeboard": 0.614707,
-    "wakesurf": 0.448734,
     "water-trampoline": 0.080896,
     "water-volleyball": -0.344141,
     "waterski": -0.247631,
@@ -1758,7 +1740,7 @@ def _ensure_osmium_caches() -> None:
             pb |= 1 << 35
         if title in _TRUNK_REORDER_TITLES:
             pb |= 1 << 40
-        if title == "Wakesurf" or title == "Drop a Ski":
+        if title == "Ultimate Frisbee" or title == "Drop a Ski":
             pb |= 1 << 45
         if title == "Wrestle the Kids":
             pb |= 1 << 50
@@ -2158,6 +2140,7 @@ def _projected_end_hand_size(sim: Game, player_index: int) -> int:
     """Estimate a player's hand size after end-of-day hand-returning effects."""
     player = sim.players[player_index]
     hand_size = len(player.hand)
+    orig_hand_empty = hand_size == 0
     has_scout = False
     nos_shirt_cnt = 0
     ck_cnt = 0
@@ -2170,6 +2153,9 @@ def _projected_end_hand_size(sim: Game, player_index: int) -> int:
         )
         if title == "Chuck a Frisbee":
             hand_size += 1
+        elif title == "Ultimate Frisbee":
+            if orig_hand_empty:
+                hand_size += 1
         elif title == "Nos Shirt":
             nos_shirt_cnt += 1
         elif title == "Cities and Knights":
@@ -2821,7 +2807,7 @@ def _osmium_reserve_score(
             has_bcm_peek = True
         if (cost >= 7 and bf_int >= 8) or title in _CUTLERY_BOMB_EXTRA_TITLES:
             has_cutlery_bomb = True
-        if title in {"Wakesurf", "Drop a Ski"}:
+        if title in {"Ultimate Frisbee", "Drop a Ski"}:
             empty_hand_cnt += 1
         if title == "Wrestle the Kids":
             wrestle_pwtk_cnt += 1
@@ -3068,11 +3054,18 @@ def _build_asleep_next_tomorrow(
 ) -> list[CardInstance]:
     """Project `tomorrow_cards` surviving today when choosing asleep in Suitcase."""
     today_fun = _player_projected_today_fun(game, player_index)
+    orig_hand_empty = (
+        bool(game._end_day_hand_empty[player_index])
+        if game._end_day_hand_empty is not None
+        else False
+    )
     next_tom: list[CardInstance] = []
     for c in live_player.played_today:
         eff_t = _effective_card_title(c)
-        if eff_t == "Chuck a Frisbee" or (
-            eff_t == "Nos Shirt" and today_fun > 7
+        if (
+            eff_t == "Chuck a Frisbee"
+            or (eff_t == "Nos Shirt" and today_fun > 7)
+            or (eff_t == "Ultimate Frisbee" and orig_hand_empty)
         ):
             sim_player.hand.append(CardInstance(c.instance_id, c.definition))
             continue
@@ -4894,7 +4887,6 @@ class OsmiumAI(HydrogenAI):
                             and "_trunk_risk_adj" not in m
                             and "_copied_definition" not in m
                             and not m.get("energy_cubes")
-                            and not m.get("_ski_on_shoulders_energy_cube")
                             and not m.get("discarded_card")
                             and m.get("discarded_item") is None
                             and m.get("target_card") is None
@@ -4911,7 +4903,6 @@ class OsmiumAI(HydrogenAI):
                                 m.get("energy_cubes", 0),
                                 getattr(m.get("target_card"), "instance_id", None),
                                 m.get("target_player_index"),
-                                bool(m.get("_ski_on_shoulders_energy_cube")),
                                 bool(m.get("discarded_card")),
                                 getattr(m.get("discarded_item"), "instance_id", None),
                                 m.get("_blind_cutlery_ev"),
@@ -5322,6 +5313,12 @@ class OsmiumAI(HydrogenAI):
                             returned_to_hand = [CardInstance(c.instance_id, c.definition)]
                         else:
                             returned_to_hand.append(CardInstance(c.instance_id, c.definition))
+                    elif b_type is UltimateFrisbeeBehavior:
+                        if not player.hand:
+                            if returned_to_hand is None:
+                                returned_to_hand = [CardInstance(c.instance_id, c.definition)]
+                            else:
+                                returned_to_hand.append(CardInstance(c.instance_id, c.definition))
                     elif b_type is NosShirtBehavior:
                         if my_fun_today > 7:
                             if returned_to_hand is None:
@@ -5583,14 +5580,6 @@ class OsmiumAI(HydrogenAI):
                     today_total_fun -= 1.25
                 elif eff_title == "Scout Other Cottages":
                     today_total_fun -= 0.40 * awake_opps
-                elif eff_title == "San Juan":
-                    t_idx = c.markers.get("target_player_index")
-                    if (
-                        isinstance(t_idx, int)
-                        and t_idx != player_index
-                        and not players[t_idx].asleep
-                    ):
-                        today_total_fun -= 1.4
                 elif eff_title == "Cheesy Phone Game":
                     relax_opps = 0
                     for idx in range(4):
@@ -8045,7 +8034,6 @@ class OsmiumAI(HydrogenAI):
                                 and "_trunk_risk_adj" not in ms_p
                                 and "_copied_definition" not in ms_p
                                 and not ms_p.get("energy_cubes")
-                                and not ms_p.get("_ski_on_shoulders_energy_cube")
                                 and not ms_p.get("discarded_card")
                                 and ms_p.get("discarded_item") is None
                                 and ms_p.get("target_card") is None
@@ -8062,7 +8050,6 @@ class OsmiumAI(HydrogenAI):
                                     ms_p.get("energy_cubes", 0),
                                     getattr(ms_p.get("target_card"), "instance_id", None),
                                     ms_p.get("target_player_index"),
-                                    bool(ms_p.get("_ski_on_shoulders_energy_cube")),
                                     bool(ms_p.get("discarded_card")),
                                     getattr(ms_p.get("discarded_item"), "instance_id", None),
                                     ms_p.get("_blind_cutlery_ev"),

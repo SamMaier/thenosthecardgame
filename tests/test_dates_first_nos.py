@@ -111,7 +111,7 @@ class DatesFirstNosTests(unittest.TestCase):
         p2.energy = 10
         p2.hand.extend([make_card("dates-first-nos"), make_card("fit-to-print")])
         date2 = ftp_game.play_card(0, 0)
-        ftp_game.play_card(0, 0)  # +5 from Fit to Print at end of day
+        ftp_game.play_card(0, 0)  # +6 from Fit to Print at end of day
         ftp_game.end_day()
         self.assertIn(date2, p2.tomorrow_cards)
 

@@ -10,32 +10,21 @@ class SingSongTests(unittest.TestCase):
 
         self.assertEqual(card.title, "Sing Song")
         self.assertEqual(card.definition.cost, 4)
-        self.assertEqual(card.definition.base_fun, 4)
+        self.assertEqual(card.definition.base_fun, 5)
         self.assertEqual(card.definition.tags, frozenset({"Social"}))
 
-    def test_costs_one_less_for_each_opponent_with_a_social_today(self) -> None:
+    def test_costs_four_and_scores_five_even_when_opponents_play_social(self) -> None:
         game = empty_game()
         player = game.players[0]
         player.energy = 7
         player.hand.append(make_card("sing-song"))
         game.players[1].played_today.append(make_card("johnny-appleseed"))
         game.players[2].played_today.append(make_card("photo-shoot"))
-        game.players[3].played_today.append(make_card("biography"))
 
-        self.assertEqual(game.energy_cost(0, player.hand[0]), 2)
+        self.assertEqual(game.energy_cost(0, player.hand[0]), 4)
         sing_song = game.play_card(0, 0)
-        self.assertEqual(player.energy, 5)
-        self.assertEqual(game.card_fun(0, sing_song), 4)
-
-    def test_each_opponent_reduces_cost_at_most_once(self) -> None:
-        game = empty_game()
-        player = game.players[0]
-        player.energy = 7
-        player.hand.append(make_card("sing-song"))
-        game.players[1].played_today.extend(
-            [make_card("johnny-appleseed"), make_card("photo-shoot")]
-        )
-        self.assertEqual(game.energy_cost(0, player.hand[0]), 3)
+        self.assertEqual(player.energy, 3)
+        self.assertEqual(game.card_fun(0, sing_song), 5)
 
 
 if __name__ == "__main__":

@@ -11,24 +11,6 @@ if TYPE_CHECKING:
     from thenos.models import PlayerState
 
 
-class SingSongBehavior(CardBehavior):
-    """Cost one less for each opponent who played a Social card today."""
-
-    def modify_own_energy_cost(
-        self,
-        game: Game,
-        player: PlayerState,
-        card: CardInstance,
-        current_cost: int,
-    ) -> int:
-        social_opponents = sum(
-            any("Social" in played_card.tags for played_card in opponent.played_today)
-            for opponent in game.players
-            if opponent is not player
-        )
-        return current_cost - social_opponents
-
-
 class ChristmasNameDrawBehavior(CardBehavior):
     """Reward cards played after this that share a tag with a marked opponent card."""
 
@@ -123,8 +105,7 @@ SING_SONG = CardDefinition(
     title="Sing Song",
     tags=frozenset({"Social"}),
     cost=4,
-    base_fun=4,
-    behavior=SingSongBehavior(),
+    base_fun=5,
 )
 
 CHRISTMAS_NAME_DRAW = CardDefinition(

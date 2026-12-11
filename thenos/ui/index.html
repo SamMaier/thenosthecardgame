@@ -177,6 +177,16 @@
     grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
     gap: 8px;
   }
+  .play-row {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .play-row > .card {
+    flex: 0 0 215px;
+  }
   .card {
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -186,6 +196,14 @@
     flex-direction: column;
     gap: 4px;
     font-size: 12.5px;
+  }
+  .card.played-card {
+    background: #eaf1f8;
+    border-color: #9cb3c9;
+  }
+  .card.tomorrow-card {
+    background: #fff8e6;
+    border-color: #d4a72c;
   }
   .card.playable, .card.clickable {
     border: 2px solid var(--playable-border);
@@ -208,6 +226,11 @@
   .card.disabled-card {
     opacity: 0.72;
     background: #f9fafb;
+  }
+  .your-play-area {
+    margin-top: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px dashed var(--border);
   }
   .card-header {
     display: flex;
@@ -261,13 +284,6 @@
   .pill.tag-social { background: #da9b38; color: #1a1a1a; }
   .pill.tag-food { background: #b54e29; }
   .pill.tag-exercise { background: #b24a60; }
-  .tomorrow-note {
-    font-size: 11px;
-    font-weight: 500;
-    font-style: italic;
-    color: #8a6116;
-    align-self: center;
-  }
   .card-effect {
     white-space: pre-line;
     font-size: 12px;
@@ -687,45 +703,31 @@
       playable = false,
       selected = false,
       disabled = false,
+      extraClass = null,
       onClick = null,
-      costValue = null,
       extraBadges = [],
-      note = null,
     } = options;
 
     const classes = ["card"];
+    if (extraClass) classes.push(extraClass);
     if (playable) classes.push("playable");
     else if (clickable) classes.push("clickable");
     if (selected) classes.push("selected");
     if (disabled) classes.push("disabled-card");
 
-    const displayCost =
-      costValue !== null
-        ? costValue
-        : card.effective_cost !== undefined
-        ? card.effective_cost
-        : card.printed_cost;
-    const costModified =
-      card.printed_cost !== undefined && displayCost !== card.printed_cost;
-    const energyTooltip = costModified
-      ? `Energy cost: ${displayCost} (base ${card.printed_cost})`
-      : `Energy cost: ${displayCost}`;
+    const displayCost = card.printed_cost;
+    const energyTooltip = `Energy cost: ${displayCost}`;
 
-    const stats = el(
-      "div",
-      { class: "card-stats" },
-      el("span", { class: "pill", text: `Fun: ${card.base_fun}` }),
-      costModified
-        ? el("span", { class: "pill", text: `Base: ${card.printed_cost}` })
-        : null,
-      card.has_tomorrow_action
-        ? el("span", { class: "tomorrow-note", text: "Tomorrow" })
-        : null,
+    const statItems = [
       card.marked ? el("span", { class: "pill accent", text: "Marked Cube" }) : null,
-      ...extraBadges.map((b) => el("span", { class: "pill accent", text: b }))
-    );
+      ...extraBadges.map((b) => el("span", { class: "pill accent", text: b })),
+    ].filter(Boolean);
 
-    const tags = (card.all_tags && card.all_tags.length ? card.all_tags : card.tags) || [];
+    const stats = statItems.length
+      ? el("div", { class: "card-stats" }, ...statItems)
+      : null;
+
+    const tags = card.tags || [];
     const node = el(
       "div",
       {
@@ -747,8 +749,7 @@
         ? el("div", { class: "card-tags" }, ...tags.map((t) => makeTagPill(t)))
         : null,
       stats,
-      card.effect ? el("div", { class: "card-effect", text: card.effect }) : null,
-      note ? el("div", { class: "card-note", text: note }) : null
+      card.effect ? el("div", { class: "card-effect", text: card.effect }) : null
     );
     return node;
   }
@@ -960,8 +961,15 @@
       }
       box.appendChild(actions);
 
+      const playArea = buildYourPlayArea(human, true);
+      if (playArea) {
+        box.appendChild(playArea);
+      }
+
+      box.appendChild(
+        el("div", { class: "zone-label", text: `Your Hand (${hand.length})` })
+      );
       const handGrid = buildHandGrid(hand, p);
-      handGrid.style.marginTop = "8px";
       box.appendChild(handGrid);
       return;
     }
@@ -1120,11 +1128,9 @@
     ) {
       const grid = el("div", { class: "card-grid", style: "margin-top:8px" });
       for (const c of p.candidates) {
-        const costValue = c.copy_cost !== undefined ? c.copy_cost : null;
         grid.appendChild(
           makeCardElement(c, {
             clickable: true,
-            costValue,
             onClick: () => submitAction(c.index),
           })
         );
@@ -1296,6 +1302,60 @@
     els.suitcasePanel.appendChild(grid);
   }
 
+  function buildPlayedCardElement(card, variant) {
+    const extraBadges = [];
+    if (card.copied_from) extraBadges.push(`Copied: ${card.copied_from}`);
+    if (Array.isArray(card.markers)) extraBadges.push(...card.markers);
+    return makeCardElement(card, {
+      extraClass: variant,
+      extraBadges,
+    });
+  }
+
+  function buildYourPlayArea(human, showEmptyToday = false) {
+    if (!human) return null;
+    const tomorrow = human.tomorrow_cards || [];
+    const played = human.played_today || [];
+    if (!tomorrow.length && !played.length && !showEmptyToday) {
+      return null;
+    }
+
+    const wrap = el("div", { class: "your-play-area" });
+
+    if (tomorrow.length) {
+      wrap.appendChild(
+        el("div", { class: "zone-label", text: `TOMORROW (${tomorrow.length})` })
+      );
+      const tRow = el("div", { class: "play-row" });
+      for (const card of tomorrow) {
+        tRow.appendChild(buildPlayedCardElement(card, "tomorrow-card"));
+      }
+      wrap.appendChild(tRow);
+    }
+
+    if (played.length || showEmptyToday) {
+      wrap.appendChild(
+        el("div", {
+          class: "zone-label",
+          text: `Played Today (${played.length}) — Left → Right`,
+        })
+      );
+      if (played.length) {
+        const pRow = el("div", { class: "play-row" });
+        for (const card of played) {
+          pRow.appendChild(buildPlayedCardElement(card, "played-card"));
+        }
+        wrap.appendChild(pRow);
+      } else {
+        wrap.appendChild(
+          el("div", { class: "muted", text: "No cards played yet today." })
+        );
+      }
+    }
+
+    return wrap;
+  }
+
   function buildHandGrid(hand, p) {
     if (!hand.length) {
       return el("div", { class: "muted", text: "Hand is empty." });
@@ -1309,7 +1369,6 @@
         makeCardElement(card, {
           playable: canPlayNow,
           disabled: Boolean(playMode && !canPlayNow),
-          note: card.unplayable_reason,
           onClick: canPlayNow
             ? () => {
                 if (p.kind === "play_or_bed") {
@@ -1335,16 +1394,39 @@
     els.handPanel.textContent = "";
     const human = snap.players[snap.human_seat];
     const hand = (human && human.hand) || [];
+    const playArea =
+      snap.status === "finished"
+        ? null
+        : buildYourPlayArea(human, snap.phase === "play");
+
+    const statsText = human
+      ? `Energy: ${human.energy}, Fun: ${human.fun}${
+          snap.phase === "play"
+            ? `, Today Proj: ${formatSigned(human.projected_today_fun)}`
+            : ""
+        }`
+      : "";
 
     els.handPanel.appendChild(
       el(
         "div",
         { class: "panel-title" },
         el("span", {
-          text: `Your Hand (${hand.length} card${hand.length === 1 ? "" : "s"}) — Energy: ${human.energy}, Fun: ${human.fun}`,
+          text: playArea
+            ? `Your Area${statsText ? ` — ${statsText}` : ""}`
+            : `Your Hand (${hand.length} card${hand.length === 1 ? "" : "s"})${
+                statsText ? ` — ${statsText}` : ""
+              }`,
         })
       )
     );
+
+    if (playArea) {
+      els.handPanel.appendChild(playArea);
+      els.handPanel.appendChild(
+        el("div", { class: "zone-label", text: `Your Hand (${hand.length})` })
+      );
+    }
 
     els.handPanel.appendChild(buildHandGrid(hand, null));
   }
@@ -1442,13 +1524,13 @@
           const title = c.copied_from
             ? `${c.title} → ${c.copied_from}`
             : c.title;
-          const tagsStr = (c.all_tags || []).join(", ");
+          const tagsStr = (c.tags || []).join(", ");
           const markersStr = (c.markers || []).join(" · ");
           row.appendChild(
             el(
               "div",
               { class: "mini-card" },
-              el("div", null, el("strong", { text: title }), ` (${c.current_fun} Fun)`),
+              el("div", null, el("strong", { text: title })),
               tagsStr ? el("div", { class: "card-note", text: tagsStr }) : null,
               markersStr ? el("div", { class: "card-note", text: markersStr }) : null
             )

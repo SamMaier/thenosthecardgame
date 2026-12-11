@@ -17,7 +17,7 @@ AZUL,BOARDGAME,3,(fun)(fun)(fun)(fun),Arts and crafts meets cutthroat strategy
 BEACH CONVERSATION,"SOCIAL, OUTDOORS",2,"(fun)(fun)
 If the last (before)(card) was (OUTDOORS_card), (energy)(energy)","""Ron looks too much like a Russian mobster. Too much money, not enough style."" - Gord"
 BEACH VOLLEYBALL,"EXERCISE, OUTDOORS",4,"(fun)(fun)(fun)(fun)
-If your next (card) is (INDOORS_card), (energy)(energy)",Are you a woman of childbearing age?
+If your next (card)(after) is (INDOORS_card),  gain +(energy)(energy)",Are you a woman of childbearing age?
 BEAVER BURGERS,FOOD,3,"(fun)(fun)(fun)(fun)(fun)
 (card)(after) cost +(energy)",Friendship is: calling your buddy when taking your pregnant wife to the hospital to let him claim your roadkill
 BEND THE RULES,"BOARDGAME, SOCIAL",2,(BOARDGAME_card)(after) cost -(energy)(energy),"Oh, we've always played this way at my house"
@@ -71,7 +71,8 @@ TOMORROW: Each (card) you play scores +(fun)(fun)",Keep em away from the uncles
 DECAF,FOOD,0,"At END OF DAY, each leftover (energy) is worth +(fun)","Well, if it's decaf..."
 DISHWASHING,FOOD,1,TOMORROW: (FOOD_card) cost -(energy),"Turns out, dishwashing soap is different from dishwashing detergent"
 DOCK FISHING,"RELAX, OUTDOORS",1,(fun)(fun),A valuable lesson in disappointment
-DOMINION,BOARDGAME,3,"(fun)(fun)
+DOMINION,BOARDGAME,3,"(fun)
+(energy)
 Pick (suitcase)","With my village, I'll play two markets, and then I'll play another village, then another market, then a smithy, then another village..."
 DORITOS,FOOD,0,"If you have played a (before)(FOOD_card), (energy)(energy)",Sweet Chili Heat? Cool Ranch? Zesty?
 DOXOLOGY,SOCIAL,2,(SOCIAL_card)(after) score +(fun)(fun),Aaaaaaaammmeeeeennnnnnnn
@@ -108,7 +109,7 @@ FISHING EVENING,"RELAX, OUTDOORS",3,"(fun)(fun)(fun)(fun)(fun)
 Must be your 4th or later card today",When trolling had a different meaning
 FISHING MORNING,"RELAX, OUTDOORS",3,"(fun)(fun)(fun)(fun)(fun)
 Must be your 1st card today",That seaweed really gave a good fight
-FIT TO PRINT,"BOARDGAME, INDOORS",2,"(fun)
+FIT TO PRINT,"BOARDGAME, INDOORS",2,"(fun)(fun)
 If you have played the most (card) by END OF DAY (including ties), +(fun)(fun)(fun)(fun)",Your green articles are touching
 FLOATING,"RELAX, OUTDOORS",1,"(energy)(energy)(energy)
 TOMORROW: -(energy)","""I keep floating to the surface?"" - Darcy"
@@ -200,9 +201,9 @@ RISK,BOARDGAME,7,"(fun)(fun)(fun)(fun)
 (fun)(fun)(fun)(fun)",Don't let him get Australia!
 ROULADEN,FOOD,2,"If you score less than 6 (fun) today, discard this card.
 TOMORROW: (card) cost -(energy)",Pickles or no pickles?
-SAN JUAN,BOARDGAME,3,"(fun)(fun)
-Choose a player who has 2 or fewer cards played. If they do not play a (BOARDGAME_card) today, +(fun)(fun)(fun)
-(cubes)",zHope I can snag a Guild Hall
+HARMONIES,BOARDGAME,3,"(fun)(fun)
+(before)(BOARDGAME_card)(after) score +(fun)(fun)
+(before)(FOOD_card)(RELAX_card)(SOCIAL_card)(EXERCISE_card)(after) score -(fun)",Better than Cascadia?
 SCHWANK,FOOD,2,The 2nd (EXERCISE_card)(after) scores double (fun),"""I don't want to buy it from some guy with a long beard who looks kind of messy"" - Grandpa"
 SCOUT OTHER COTTAGES,"SOCIAL, INDOORS",1,"Place (cubes) on all (suitcase). After END OF DAY, add remaining marked cards to your hand
 (before)(card) score -(fun)",They brought up some sweet new games
@@ -211,12 +212,9 @@ Discard any number of cards, then pick that many (suitcase)","Wo or woah? ""I do
 SCREAMER BATTLE,"EXERCISE, OUTDOORS",7,"(fun)(fun)(fun)(fun)
 (fun)(fun)(fun)(fun)","""I want to do girls tubing... Well, we could do mixed sex."" - Connie"
 SHADY SPOT,"RELAX, OUTDOORS",2,Your next (OUTDOORS_card) costs half (energy) (rounded down),"""Even though you're under a tree, you're not out of the woods"" - Gord"
-SING SONG,SOCIAL,4,"(fun)(fun)(fun)(fun)
-This card costs -(energy) for each opponent who has played a (SOCIAL_card) today","""Give me a C"" - Uncle Alf"
+SING SONG,SOCIAL,4,(fun)(fun)(fun)(fun)(fun),"""Give me a C"" - Uncle Alf"
 SKI BOAT,"EXERCISE, ITEM, OUTDOORS",2,Reveal (trunk) until an (EXERCISE_card) is shown. Add it to your hand and re-place the rest on (trunk) in any order,Bust Out Another Thousand
-SKI ON SHOULDERS,"EXERCISE, OUTDOORS",5,"(fun)(fun)(fun)
-If your current (fun) total is lower than at least half of your opponents' scores, +(fun)(fun)(fun)(fun)(fun)
-(cubes)",What's next? A kneeboarding human pyramid?
+LEARN WATERSPORT,"EXERCISE, OUTDOORS",5,TOMORROW: (EXERCISE_card) score double (fun) and (SOCIAL_card)(RELAX_card)(BOARDGAME_card)(FOOD_card) score -(fun)(fun),What's next? A kneeboarding human pyramid?
 SLEEP IN,"RELAX, INDOORS",0,"(energy)(energy)
 You do not gain additional (energy) from any other source today
 Must be your 1st card today","""I may be sleepy, but I'm still sensitive"" - Sally"
@@ -242,7 +240,7 @@ TANNING,"RELAX, OUTDOORS",3,"(fun)(fun)(fun)(fun)(fun)
 (OUTDOORS_card)(after) score -(fun)
 TOMORROW: (OUTDOORS_card) you play score -(fun)","""If I make it to 80, I'll get a tramp stamp"" - Jorja"
 TEACH KID TO SKI,"EXERCISE, OUTDOORS",2,TOMORROW: (EXERCISE_card) score +(fun)(fun),How many Camp Iawah ski instructors does it take to make a 7 year old ski?
-TELL A STORY,SOCIAL,2,"(fun)(fun)(fun)(fun)
+TELL A STORY,SOCIAL,2,"(fun)(fun)(fun)(fun)(fun)
 Put a card from your hand on (trunk)","""Was 'the Ros' another one of Eric's girlfriends?"" - Sally"
 TERRA MYSTICA,BOARDGAME,6,"(fun)(fun)(fun)(fun)
 (fun)(fun)(fun)",Remember - this isn't Settlers - buildings are not worth points
@@ -258,8 +256,8 @@ TREKKING THROUGH HISTORY,BOARDGAME,2,(before)(BOARDGAME_card)(after) score +(fun
 TRÈS FUTÉ,BOARDGAME,0,(fun),You left us all junk!
 WAKEBOARD,"EXERCISE, OUTDOORS",8,"(fun)(fun)(fun)(fun)(fun)
 (fun)(fun)(fun)(fun)(fun)",zDo a backflip!
-WAKESURF,"EXERCISE, OUTDOORS",3,"(fun)(fun)
-If you have no (card) in your hand at END OF DAY, +(fun)(fun)(fun)(fun)(fun)(fun)",Blame your falls on the driver
+ULTIMATE FRISBEE,"EXERCISE, OUTDOORS",3,"(fun)(fun)
+If you have no (card) in your hand at END OF DAY, +(fun)(fun)(fun)(fun)(fun), and return to your hand.",Blame your falls on the driver
 WATER TRAMPOLINE,"EXERCISE, OUTDOORS",3,"(fun)
 Your next (RELAX_card) scores double (fun)",Actually more difficult to jump on than hard ground
 WATER VOLLEYBALL,"EXERCISE, OUTDOORS",4,"(fun)(fun)

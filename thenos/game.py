@@ -49,6 +49,7 @@ class Game:
     _fun_at_start_of_day: tuple[int, ...] | None = None
     _fun_scored_today: tuple[int, ...] | None = None
     _end_day_played_tags: tuple[tuple[frozenset[str], ...], ...] | None = None
+    _end_day_hand_empty: tuple[bool, ...] | None = None
     _scored_card_fun: dict[int, int] | None = None
 
     def __init__(
@@ -82,6 +83,7 @@ class Game:
         self._fun_at_start_of_day = None
         self._fun_scored_today = None
         self._end_day_played_tags = None
+        self._end_day_hand_empty = None
         self._scored_card_fun = None
 
     def copy_for_simulation(self) -> Game:
@@ -213,6 +215,7 @@ class Game:
         simulation._fun_at_start_of_day = self._fun_at_start_of_day
         simulation._fun_scored_today = self._fun_scored_today
         simulation._end_day_played_tags = self._end_day_played_tags
+        simulation._end_day_hand_empty = self._end_day_hand_empty
         simulation._scored_card_fun = (
             {
                 id(card_copies[cid]): val
@@ -351,6 +354,7 @@ class Game:
         )
         self._fun_scored_today = None
         self._end_day_played_tags = None
+        self._end_day_hand_empty = None
         self._scored_card_fun = None
         if self.daily_conditions:
             self.daily_condition = self._condition_deck.pop()
@@ -661,6 +665,12 @@ class Game:
             return self._end_day_played_tags[self.players.index(player)]
         self._sync_played_today_tags(player)
         return tuple(card.tags for card in player.played_today)
+
+    def end_day_hand_empty(self, player: PlayerState) -> bool:
+        """Return whether ``player`` had no cards in hand before end-day effects."""
+        if self._end_day_hand_empty is not None:
+            return self._end_day_hand_empty[self.players.index(player)]
+        return not player.hand
 
     def scored_card_fun(self, player_index: int, card: CardInstance) -> int:
         """Return the Fun ``card`` scored during end-day scoring."""
@@ -1182,6 +1192,9 @@ class Game:
             tuple(card.tags for card in player.played_today)
             for player in self.players
         )
+        self._end_day_hand_empty = tuple(
+            not player.hand for player in self.players
+        )
 
         for player_index in self.player_order():
             player = self.players[player_index]
@@ -1215,6 +1228,7 @@ class Game:
         self._fun_at_start_of_day = None
         self._fun_scored_today = None
         self._end_day_played_tags = None
+        self._end_day_hand_empty = None
         self._scored_card_fun = None
 
     def run_day(self) -> None:

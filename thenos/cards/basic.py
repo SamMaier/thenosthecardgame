@@ -119,7 +119,7 @@ class CarcassonneBehavior(CardBehavior):
 
 
 class DominionBehavior(CardBehavior):
-    """Pick one card from the Suitcase when this card is played."""
+    """Gain one Energy and pick one card from the Suitcase when played."""
 
     def on_play(
         self,
@@ -127,50 +127,8 @@ class DominionBehavior(CardBehavior):
         player: PlayerState,
         card: CardInstance,
     ) -> None:
+        game.gain_energy(player, 1, card)
         game.pick_from_suitcase(game.players.index(player))
-
-
-class SanJuanBehavior(CardBehavior):
-    """Track a qualifying player and reward them for avoiding Board Games."""
-
-    def on_play(
-        self,
-        game: Game,
-        player: PlayerState,
-        card: CardInstance,
-    ) -> None:
-        eligible_player_indices = [
-            player_index
-            for player_index, candidate in enumerate(game.players)
-            if len(candidate.played_today) <= 2
-        ]
-        if not eligible_player_indices:
-            return
-
-        player_index = game.players.index(player)
-        target_player_index = game.choose_player(
-            player_index, eligible_player_indices
-        )
-        card.markers["energy_cube"] = True
-        card.markers["target_player_index"] = target_player_index
-
-    def fun_value(
-        self,
-        game: Game,
-        player: PlayerState,
-        card: CardInstance,
-    ) -> int:
-        target_player_index = card.markers.get("target_player_index")
-        if not isinstance(target_player_index, int):
-            return card.effective_base_fun
-
-        target_player = game.players[target_player_index]
-        if not any(
-            "Board Game" in played_card.tags
-            for played_card in target_player.played_today
-        ):
-            return card.effective_base_fun + 3
-        return card.effective_base_fun
 
 
 class PuertoRicoBehavior(CardBehavior):
@@ -471,17 +429,8 @@ DOMINION = CardDefinition(
     title="Dominion",
     tags=frozenset({"Board Game"}),
     cost=3,
-    base_fun=2,
+    base_fun=1,
     behavior=DominionBehavior(),
-)
-
-SAN_JUAN = CardDefinition(
-    slug="san-juan",
-    title="San Juan",
-    tags=frozenset({"Board Game"}),
-    cost=3,
-    base_fun=2,
-    behavior=SanJuanBehavior(),
 )
 
 PUERTO_RICO = CardDefinition(
@@ -525,7 +474,7 @@ FIT_TO_PRINT = CardDefinition(
     title="Fit to Print",
     tags=frozenset({"Board Game", "Indoors"}),
     cost=2,
-    base_fun=1,
+    base_fun=2,
     behavior=FitToPrintBehavior(),
 )
 

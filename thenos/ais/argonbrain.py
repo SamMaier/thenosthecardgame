@@ -570,6 +570,7 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
         or "Swimming" in cls_name
         or "SkiBoat" in cls_name
         or "AfterDinnerEntertainment" in cls_name
+        or "LearnWatersport" in cls_name
     ):
         target_tags.add("Exercise")
     elif (
@@ -594,6 +595,7 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
         "Carcassonne" in cls_name
         or "SevenWonders" in cls_name
         or "EuchreTournamentAwardsCeremony" in cls_name
+        or "Harmonies" in cls_name
     ):
         target_tags.add("Board Game")
 
@@ -630,6 +632,10 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
         fun_bonus = 4
     elif "NosShirt" in cls_name:
         fun_bonus = 2
+    elif "Harmonies" in cls_name:
+        fun_bonus = 2
+    elif "LearnWatersport" in cls_name:
+        fun_bonus = 3
 
     can_0 = _probe_can_play_at(defn, 0)
     can_1 = _probe_can_play_at(defn, 1)
@@ -704,8 +710,6 @@ def _build_profile(card: CardInstance) -> CardSynergyProfile:
         conditional_fun_bonus = 2
     elif "CheesyPhoneGame" in cls_name:
         conditional_fun_bonus = 2
-    elif "SkiOnCousinsShoulders" in cls_name:
-        conditional_fun_bonus = 3
 
     # Signed benefit per matching card: positive fun_bonus is good, negative energy_delta (discount) is good
     signed_match_benefit = float(fun_bonus) - float(energy_delta) * 0.90
@@ -1211,7 +1215,7 @@ class _EvalPlayerAI(RandomAI):
                 1 for c in player.played_today if c.title == "Paddleboat"
             )
             want_empty_hand = any(
-                c.title in {"Wakesurf", "Drop a Ski"}
+                c.title in {"Ultimate Frisbee", "Drop a Ski"}
                 for c in player.played_today
             )
 
@@ -1384,43 +1388,7 @@ class _EvalPlayerAI(RandomAI):
                     p_idx,
                 ),
             )
-        best_p = eligible_player_indices[0]
-        best_score = -999.0
-        for p_idx in eligible_player_indices:
-            cand = game.players[p_idx]
-            has_bg = any("Board Game" in c.tags for c in cand.played_today)
-            if has_bg:
-                score = -20.0
-            elif cand.asleep:
-                score = 15.0
-            elif p_idx == player_index:
-                other_bgs = sum(
-                    1
-                    for c in cand.hand
-                    if "Board Game" in c.tags and c.title != "San Juan"
-                )
-                score = 12.0 if other_bgs == 0 else -5.0 - other_bgs * 3.0
-            else:
-                bg_affinity = 0.0
-                if (
-                    cand.character is not None
-                    and cand.character.fun_tag == "Board Game"
-                ):
-                    bg_affinity += 5.0
-                for tc in (*cand.tomorrow_cards, *cand.played_today):
-                    if "Board Game" in _build_profile(tc).target_tags:
-                        bg_affinity += 4.0
-                score = (
-                    8.0
-                    - cand.energy * 0.45
-                    - len(cand.hand) * 0.65
-                    + len(cand.played_today) * 0.5
-                    - bg_affinity
-                )
-            if score > best_score:
-                best_score = score
-                best_p = p_idx
-        return best_p
+        return eligible_player_indices[0]
 
     def choose_tag(
         self,
@@ -1516,7 +1484,7 @@ class _EvalPlayerAI(RandomAI):
                 _quick_card_desirability(game, player_index, c, wanted_tags)
                 for c in player.hand
             )
-            if any(c.title == "Wakesurf" for c in player.played_today) or (
+            if any(c.title == "Ultimate Frisbee" for c in player.played_today) or (
                 any(c.title == "Drop a Ski" for c in player.played_today)
                 and len(player.hand) == 2
             ):
@@ -1899,23 +1867,10 @@ def _quick_card_desirability(
             for other in player.hand
         )
         val += 3.2 if has_combo else 2.2
-    elif card.title == "Ski on Shoulders":
-        if game.day >= 2:
-            opps_strictly_ahead = sum(
-                1
-                for idx, opp in enumerate(game.players)
-                if idx != player_index and opp.fun > player.fun
-            )
-            if opps_strictly_ahead >= 2:
-                val += 3.4
-            elif days_left >= 1 and opps_strictly_ahead >= 1:
-                val += 1.6
-        elif days_left >= 1:
-            val += 1.8
     elif prof.conditional_fun_bonus > 0 and not prof.is_multi_scaler:
         val += min(prof.conditional_fun_bonus, 5) * 0.55
 
-    if card.title in {"Drop a Ski", "Wakesurf"} and len(player.hand) >= 5:
+    if card.title in {"Drop a Ski", "Ultimate Frisbee"} and len(player.hand) >= 5:
         if not any(
             other.title in {"Paddleboard", "Navy SEALing", "Istanbul", "Scrabble"}
             for other in player.hand
@@ -2493,7 +2448,7 @@ class ArgonBrain(GreedyAI):
                 bonus += 0.90
             else:
                 bonus -= 0.35 if card.title == "Quacks" else 0.55
-        elif card.title in {"Drop a Ski", "Wakesurf"}:
+        elif card.title in {"Drop a Ski", "Ultimate Frisbee"}:
             if len(player.hand) >= 4 and not any(
                 c.title in {"Paddleboard", "Navy SEALing", "Istanbul", "Scrabble"}
                 for c in player.hand
@@ -2814,17 +2769,6 @@ class ArgonBrain(GreedyAI):
                         for other in player.hand
                     )
                     bucket = 2 if has_bg_setup else 1
-                    desirability += 2.2
-            elif card.title == "San Juan":
-                urgent_target = any(
-                    not opp.asleep
-                    and len(opp.played_today) == 2
-                    and not any("Board Game" in oc.tags for oc in opp.played_today)
-                    for idx, opp in enumerate(sim.players)
-                    if idx != player_index
-                )
-                if urgent_target:
-                    bucket = 1
                     desirability += 2.2
             elif card.title == "Cities and Knights" and len(player.hand) >= 2:
                 bucket = 5
@@ -3283,14 +3227,6 @@ class ArgonBrain(GreedyAI):
                         )
                 elif c.title == "Puerto Rico":
                     today_total_fun -= 1.2
-                elif c.title == "San Juan":
-                    t_idx = c.markers.get("target_player_index")
-                    if (
-                        isinstance(t_idx, int)
-                        and t_idx != player_index
-                        and not terminal_sim.players[t_idx].asleep
-                    ):
-                        today_total_fun -= 1.4
                 elif c.title == "Cheesy Phone Game":
                     relax_opps = sum(
                         1
@@ -3559,15 +3495,6 @@ class ArgonBrain(GreedyAI):
                     raw_val += 4.50
                 elif days_left >= 2:
                     raw_val += 3.50
-            elif c.title == "Ski on Shoulders" and days_left >= 1:
-                opps_ahead = sum(
-                    1
-                    for idx, opp in enumerate(sim.players)
-                    if idx != player_index and opp.fun >= player.fun
-                )
-                if opps_ahead >= 2:
-                    is_synergy_piece = True
-                    raw_val += 3.60
             elif (
                 c.title == "Epic Prank"
                 and days_left >= 1

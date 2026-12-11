@@ -62,12 +62,12 @@ class SoloTests(unittest.TestCase):
         p1.hand.append(make_card("waterski"))
 
         game.play_card(0, 0)
-        game.play_card(0, 0)  # 3 + 5 = 8 today (most cards played: 2 > 1)
+        game.play_card(0, 0)  # 3 + 6 = 9 today (most cards played: 2 > 1)
         game.play_card(1, 0)  # 6 today
         game.end_day()
 
-        # Solo rescores 3 -> 3 + 5 + 3 = 11.
-        self.assertEqual(p0.fun, 11)
+        # Solo rescores 3 -> 3 + 6 + 3 = 12.
+        self.assertEqual(p0.fun, 12)
 
 
 if __name__ == "__main__":

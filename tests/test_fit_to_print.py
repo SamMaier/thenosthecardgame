@@ -13,7 +13,7 @@ class FitToPrintTests(unittest.TestCase):
             card.definition.tags,
             frozenset({"Board Game", "Indoors"}),
         )
-        self.assertEqual(card.definition.base_fun, 1)
+        self.assertEqual(card.definition.base_fun, 2)
 
     def test_scores_bonus_when_played_most_cards_including_ties(self) -> None:
         for opponent_count in (1, 2):
@@ -32,7 +32,7 @@ class FitToPrintTests(unittest.TestCase):
 
                 game.end_day()
 
-                self.assertEqual(player.fun, 5)
+                self.assertEqual(player.fun, 6)
 
     def test_does_not_score_bonus_when_any_opponent_is_ahead(self) -> None:
         game = empty_game()
@@ -47,10 +47,10 @@ class FitToPrintTests(unittest.TestCase):
         )
         game.players[2].played_today.append(make_card("fajitas"))
 
-        self.assertEqual(game.card_fun(0, card), 1)
+        self.assertEqual(game.card_fun(0, card), 2)
 
     def test_printed_fun_scales_with_work_call_and_wedding_anniversary(self) -> None:
-        for opp_cards, expected_fun in ((3, 2), (2, 10)):
+        for opp_cards, expected_fun in ((3, 4), (2, 12)):
             with self.subTest(case="work-call", opp_cards=opp_cards):
                 game = empty_game()
                 player = game.players[0]
@@ -63,7 +63,7 @@ class FitToPrintTests(unittest.TestCase):
                 )
                 self.assertEqual(game.card_fun(0, ftp), expected_fun)
 
-        for opp_cards, expected_fun in ((2, 1), (1, 5)):
+        for opp_cards, expected_fun in ((2, 2), (1, 6)):
             with self.subTest(case="wedding-anniversary", opp_cards=opp_cards):
                 game = empty_game()
                 p0 = game.players[0]

@@ -583,9 +583,8 @@ _QUICK_BRANCH_TITLES: frozenset[str] = frozenset(
         "Medical Advice",
         "Scout Other Cottages",
         "Bohnanza",
-        "Ski on Shoulders",
         "Cheesy Phone Game",
-        "Wakesurf",
+        "Ultimate Frisbee",
         "Drop a Ski",
     }
 )
@@ -601,7 +600,6 @@ _TERMINAL_AWAKE_OPP_TITLES: frozenset[str] = frozenset(
         "Play With the Kids",
         "Puerto Rico",
         "Scout Other Cottages",
-        "San Juan",
         "Solo",
         "Cheesy Phone Game",
     }
@@ -627,11 +625,10 @@ _RESERVE_DYNAMIC_EXTRA_1: frozenset[str] = frozenset(
 _RESERVE_DYNAMIC_EXTRA_2: frozenset[str] = frozenset(
     {
         "Assorted Cutlery",
-        "Ski on Shoulders",
         "Adventure Race",
         "Würstchen",
         "Medical Advice",
-        "Wakesurf",
+        "Ultimate Frisbee",
         "Drop a Ski",
     }
 )
@@ -702,11 +699,11 @@ def _carbon_quick_card_desirability(
         )
         has_e_or_empty_sink = any(
             _effective_card_title(hc)
-            in {"Kayak", "Decaf", "Wakesurf", "Adventure Race", "Wakeboard"}
+            in {"Kayak", "Decaf", "Ultimate Frisbee", "Adventure Race", "Wakeboard"}
             for hc in player.hand
             if hc is not card
         ) or any(
-            _effective_card_title(pc) in {"Decaf", "Wakesurf"}
+            _effective_card_title(pc) in {"Decaf", "Ultimate Frisbee"}
             for pc in player.played_today
         )
         disc_est = min(
@@ -914,23 +911,9 @@ def _carbon_quick_card_desirability(
                     ):
                         fodder_cnt += 1
             val += 1.15 + 0.65 * min(fodder_cnt, 3)
-        elif title == "Ski on Shoulders":
-            if game.day >= 2:
-                opps_strictly_ahead = 0
-                for idx, opp in enumerate(game.players):
-                    if idx != player_index and opp.fun > player.fun:
-                        opps_strictly_ahead += 1
-                if opps_strictly_ahead >= 2:
-                    val += 2.1
-                elif days_left >= 1 and opps_strictly_ahead == 1:
-                    val += 0.4
-                else:
-                    val -= 0.5
-            else:
-                val += 0.3
         elif title == "Cheesy Phone Game":
             val += 1.05
-        elif title == "Wakesurf":
+        elif title == "Ultimate Frisbee":
             if not is_zeroed:
                 val += 2.20
                 if len(player.hand) >= 4 and not any(
@@ -948,7 +931,7 @@ def _carbon_quick_card_desirability(
                     for other in player.hand
                 ):
                     val -= 0.65 * (len(player.hand) - 3)
-        if is_zeroed and title in {"Wakesurf", "Drop a Ski"} and len(player.hand) >= 4:
+        if is_zeroed and title in {"Ultimate Frisbee", "Drop a Ski"} and len(player.hand) >= 4:
             if not any(
                 other.definition.title
                 in {"Paddleboard", "Navy SEALing", "Istanbul", "Scrabble"}
@@ -1452,7 +1435,7 @@ class _CarbonEvalAI:
                 if _effective_card_title(c) == "Paddleboat"
             )
             want_empty_hand = any(
-                _effective_card_title(c) in {"Wakesurf", "Drop a Ski"}
+                _effective_card_title(c) in {"Ultimate Frisbee", "Drop a Ski"}
                 for c in player.played_today
             )
 
@@ -1675,43 +1658,7 @@ class _CarbonEvalAI:
                     p_idx,
                 ),
             )
-        best_p = eligible_player_indices[0]
-        best_score = -999.0
-        for p_idx in eligible_player_indices:
-            cand = game.players[p_idx]
-            has_bg = any("Board Game" in c.tags for c in cand.played_today)
-            if has_bg:
-                score = -20.0
-            elif cand.asleep:
-                score = 15.0
-            elif p_idx == player_index:
-                other_bgs = sum(
-                    1
-                    for c in cand.hand
-                    if "Board Game" in c.tags and c.title != "San Juan"
-                )
-                score = 12.0 if other_bgs == 0 else -5.0 - other_bgs * 3.0
-            else:
-                bg_affinity = 0.0
-                if (
-                    cand.character is not None
-                    and cand.character.fun_tag == "Board Game"
-                ):
-                    bg_affinity += 5.0
-                for tc in (*cand.tomorrow_cards, *cand.played_today):
-                    if "Board Game" in _beryllium_build_profile(tc).target_tags:
-                        bg_affinity += 4.0
-                score = (
-                    8.0
-                    - cand.energy * 0.45
-                    - len(cand.hand) * 0.65
-                    + len(cand.played_today) * 0.5
-                    - bg_affinity
-                )
-            if score > best_score:
-                best_score = score
-                best_p = p_idx
-        return best_p
+        return eligible_player_indices[0]
 
     def choose_tag(
         self,
@@ -1816,7 +1763,7 @@ class _CarbonEvalAI:
             if is_doubled:
                 base_thresh *= 1.85
             if any(
-                _effective_card_title(c) == "Wakesurf"
+                _effective_card_title(c) == "Ultimate Frisbee"
                 for c in player.played_today
             ) or (
                 any(
@@ -3011,6 +2958,9 @@ def _get_carbon_sim_game_cls() -> type:
                 )
                 for player in players
             )
+            self._end_day_hand_empty = tuple(
+                not player.hand for player in players
+            )
 
             order = self.player_order()
             for p_idx in order:
@@ -3072,6 +3022,7 @@ def _get_carbon_sim_game_cls() -> type:
             self._fun_at_start_of_day = None
             self._fun_scored_today = None
             self._end_day_played_tags = None
+            self._end_day_hand_empty = None
             self._scored_card_fun = None
 
     _CARBON_SIM_GAME_CLS = _CarbonSimGame
@@ -3294,6 +3245,7 @@ def _carbon_copy_game(src: Game) -> Game:
     sim._fun_at_start_of_day = src._fun_at_start_of_day
     sim._fun_scored_today = src._fun_scored_today
     sim._end_day_played_tags = src._end_day_played_tags
+    sim._end_day_hand_empty = src._end_day_hand_empty
     sim._scored_card_fun = None
     return sim
 
@@ -3410,6 +3362,7 @@ def _carbon_copy_game_for_play(src: Game, player_index: int) -> Game:
     sim._fun_at_start_of_day = src._fun_at_start_of_day
     sim._fun_scored_today = src._fun_scored_today
     sim._end_day_played_tags = src._end_day_played_tags
+    sim._end_day_hand_empty = src._end_day_hand_empty
     sim._scored_card_fun = None
     return sim
 
@@ -4061,7 +4014,7 @@ class CarbonAI(BerylliumBrain):
                 for c in player.hand
             ):
                 bonus += 1.50
-        elif title in {"Wakesurf", "Drop a Ski"}:
+        elif title in {"Ultimate Frisbee", "Drop a Ski"}:
             has_dump = any(
                 c.title in {"Istanbul", "Navy SEALing", "Paddleboard"}
                 for c in player.hand
@@ -4087,14 +4040,6 @@ class CarbonAI(BerylliumBrain):
             bonus -= 0.50
         elif title == "Nos Book":
             bonus -= 0.50
-        elif title == "Ski on Shoulders":
-            opps_ahead = sum(
-                1
-                for idx, opp in enumerate(game.players)
-                if idx != player_index and opp.fun > player.fun
-            )
-            if opps_ahead < 2:
-                bonus -= 1.20
         elif title == "Assorted Cutlery":
             has_real_setup = bool(
                 _get_known_trunk_top_any(game, player_index)
@@ -4321,7 +4266,6 @@ class CarbonAI(BerylliumBrain):
                         or (
                             "_copied_definition" not in c.markers
                             and not c.markers.get("energy_cubes")
-                            and not c.markers.get("_ski_on_shoulders_energy_cube")
                             and c.markers.get("target_card") is None
                             and c.markers.get("target_player_index") is None
                         )
@@ -4334,7 +4278,6 @@ class CarbonAI(BerylliumBrain):
                             c.markers.get("target_card"), "instance_id", None
                         ),
                         c.markers.get("target_player_index"),
-                        bool(c.markers.get("_ski_on_shoulders_energy_cube")),
                     )
                     for c in p.played_today
                 ]
@@ -4515,9 +4458,6 @@ class CarbonAI(BerylliumBrain):
             elif title == "Group Dinner":
                 # If we play Group Dinner at all, play it early before an opponent sleeps and locks it out
                 bucket = 1
-            elif title == "Sing Song" and awake_opps > 0 and cost >= 2:
-                # Delay Sing Song while opponents are awake so their Social plays discount it
-                bucket = 5
             elif title == "The Crew" and awake_opps > 0:
                 bg_opps = 0
                 for idx in range(4):
@@ -4731,19 +4671,6 @@ class CarbonAI(BerylliumBrain):
                     )
                     bucket = 2 if has_bg_setup else 1
                     desirability += 2.2
-            elif title == "San Juan":
-                urgent_target = any(
-                    not opp.asleep
-                    and len(opp.played_today) == 2
-                    and not any(
-                        "Board Game" in oc.tags for oc in opp.played_today
-                    )
-                    for idx, opp in enumerate(players)
-                    if idx != player_index
-                )
-                if urgent_target:
-                    bucket = 1
-                    desirability += 2.2
             elif title == "Cities and Knights" and len(player.hand) >= 2:
                 bucket = 5
             elif title == "Address the Food":
@@ -4789,13 +4716,13 @@ class CarbonAI(BerylliumBrain):
                         other_cost > player.energy - cost
                         or any(
                             _effective_card_title(other)
-                            in {"Kayak", "Decaf", "Wakesurf", "Drop a Ski"}
+                            in {"Kayak", "Decaf", "Ultimate Frisbee", "Drop a Ski"}
                             for other in player.hand
                             if other is not card
                         )
                         or any(
                             _effective_card_title(pc)
-                            in {"Decaf", "Wakesurf", "Drop a Ski"}
+                            in {"Decaf", "Ultimate Frisbee", "Drop a Ski"}
                             for pc in player.played_today
                         )
                     ):
@@ -5099,7 +5026,7 @@ class CarbonAI(BerylliumBrain):
                     for c in t_sim.players[player_index].played_today
                     if c.effective_behavior.has_tomorrow_action
                     or _effective_card_title(c)
-                    in {"Chuck a Frisbee", "Scout Other Cottages"}
+                    in {"Chuck a Frisbee", "Ultimate Frisbee", "Scout Other Cottages"}
                 ),
             )
             for _, _, t_sim in contenders
@@ -5524,14 +5451,6 @@ class CarbonAI(BerylliumBrain):
                 elif eff_title == "Scout Other Cottages":
                     # Discount simulated 4-of-4 Suitcase survival when opponents are still awake
                     today_total_fun -= 0.40 * awake_opps
-                elif eff_title == "San Juan":
-                    t_idx = c.markers.get("target_player_index")
-                    if (
-                        isinstance(t_idx, int)
-                        and t_idx != player_index
-                        and not players[t_idx].asleep
-                    ):
-                        today_total_fun -= 1.4
                 elif eff_title == "Cheesy Phone Game":
                     relax_opps = 0
                     for idx in range(4):
@@ -5599,13 +5518,9 @@ class CarbonAI(BerylliumBrain):
                     ]
                 )
             can_cache = len(hand_slugs) == len(hand)
-            has_ski_shoulders = can_cache and (
-                "ski-on-shoulders" in hand_slugs
-            )
         else:
             hand_slugs = ()
             can_cache = True
-            has_ski_shoulders = False
 
         tom_key: tuple = ()
         zero_e = False
@@ -5643,21 +5558,12 @@ class CarbonAI(BerylliumBrain):
 
         cache = self._reserve_eval_cache
         cache_key: tuple | None = None
-        ski_ahead_ge2: bool | None = None
         if can_cache:
-            if has_ski_shoulders:
-                p_fun = player.fun
-                opps_ahead_cnt = 0
-                for idx, opp in enumerate(sim.players):
-                    if idx != player_index and opp.fun > p_fun:
-                        opps_ahead_cnt += 1
-                ski_ahead_ge2 = opps_ahead_cnt >= 2
             cache_key = (
                 days_left,
                 self.RESERVE_TOMORROW_WEIGHT,
                 player.character,
                 zero_e,
-                ski_ahead_ge2,
                 tom_key,
                 hand_slugs,
             )
@@ -6033,19 +5939,6 @@ class CarbonAI(BerylliumBrain):
                         raw_val += 4.50
                     elif days_left >= 2:
                         raw_val += 3.50
-                elif c_title == "Ski on Shoulders" and days_left >= 1:
-                    if ski_ahead_ge2 is None:
-                        ski_ahead_ge2 = (
-                            sum(
-                                1
-                                for idx, opp in enumerate(sim.players)
-                                if idx != player_index and opp.fun > player.fun
-                            )
-                            >= 2
-                        )
-                    if ski_ahead_ge2:
-                        is_synergy_piece = True
-                        raw_val += 3.60
                 elif (
                     c_title == "Epic Prank"
                     and days_left >= 1
@@ -6223,19 +6116,6 @@ class CarbonAI(BerylliumBrain):
                             break
                     if not has_real_combo:
                         extra -= 2.0 * rtw
-                elif h_title == "Ski on Shoulders":
-                    if ski_ahead_ge2 is None:
-                        ski_ahead_ge2 = (
-                            sum(
-                                1
-                                for idx in range(4)
-                                if idx != player_index
-                                and sim.players[idx].fun > player.fun
-                            )
-                            >= 2
-                        )
-                    if not ski_ahead_ge2:
-                        extra -= 1.2 * rtw
                 elif h_title == "Adventure Race":
                     sup = tom_pos_energy_sum
                     for other in hand:
@@ -6276,7 +6156,7 @@ class CarbonAI(BerylliumBrain):
                         extra += 1.2 * rtw
                 elif h_title == "Medical Advice" and days_left >= 2:
                     extra += 1.8 * rtw
-                elif h_title in {"Wakesurf", "Drop a Ski"} and len(hand) >= 3:
+                elif h_title in {"Ultimate Frisbee", "Drop a Ski"} and len(hand) >= 3:
                     extra -= 0.9 * rtw
 
         res_val = val + extra

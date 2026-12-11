@@ -24,7 +24,7 @@ class TellAStoryTests(unittest.TestCase):
 
         self.assertEqual(card.title, "Tell a Story")
         self.assertEqual(card.definition.cost, 2)
-        self.assertEqual(card.definition.base_fun, 4)
+        self.assertEqual(card.definition.base_fun, 5)
         self.assertEqual(card.definition.tags, frozenset({"Social"}))
 
     def test_moves_a_chosen_hand_card_to_the_top_of_the_trunk(self) -> None:
@@ -40,7 +40,7 @@ class TellAStoryTests(unittest.TestCase):
 
         card = game.play_card(0, 0)
 
-        self.assertEqual(game.card_fun(0, card), 4)
+        self.assertEqual(game.card_fun(0, card), 5)
         self.assertEqual(player.hand, [fajitas])
         self.assertEqual(game.discard, [])
         self.assertIs(game.trunk[-1], biography)
@@ -53,7 +53,7 @@ class TellAStoryTests(unittest.TestCase):
 
         card = game.play_card(0, 0)
 
-        self.assertEqual(game.card_fun(0, card), 4)
+        self.assertEqual(game.card_fun(0, card), 5)
         self.assertEqual(game.players[0].hand, [])
         self.assertEqual(game.trunk, [])
 

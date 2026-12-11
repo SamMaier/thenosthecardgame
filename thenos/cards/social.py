@@ -179,7 +179,7 @@ TELL_A_STORY = CardDefinition(
     title="Tell a Story",
     tags=frozenset({"Social"}),
     cost=2,
-    base_fun=4,
+    base_fun=5,
     behavior=TellAStoryBehavior(),
 )
 

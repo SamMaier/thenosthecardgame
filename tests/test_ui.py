@@ -191,10 +191,27 @@ class UITests(unittest.TestCase):
             "energy-badge",
             "tag-pill",
             "tag-outdoors",
-            "tomorrow-note",
             "play-mode",
+            "played-card",
+            "tomorrow-card",
+            "your-play-area",
+            "play-row",
         ):
             self.assertIn(token, html)
+        for forbidden in (
+            "effective_cost",
+            "copy_cost",
+            "current_fun",
+            "all_tags",
+            "tomorrow-note",
+            "unplayable_reason",
+        ):
+            self.assertNotIn(forbidden, html)
+        card_fn = html.split("function makeCardElement(", 1)[1].split(
+            "function renderStatusBar(", 1
+        )[0]
+        for forbidden in ("base_fun", "Fun:"):
+            self.assertNotIn(forbidden, card_fn)
 
         code, cfg = _http_json(self.base_url, "GET", "/api/config")
         self.assertEqual(code, 200)
@@ -461,9 +478,13 @@ class UITests(unittest.TestCase):
                         c["slug"] for c in snap["players"][0]["played_today"]
                     )
                 else:
-                    observed_played_slugs.update(
-                        c["slug"] for c in snap["players"][0]["tomorrow_cards"]
-                    )
+                    for tc in snap["players"][0]["tomorrow_cards"]:
+                        self.assertTrue(tc["has_tomorrow_action"])
+                        self.assertTrue(tc["effect"])
+                        self.assertIn("printed_cost", tc)
+                        self.assertIn("base_fun", tc)
+                        self.assertIn("all_tags", tc)
+                        observed_played_slugs.add(tc["slug"])
                     if snap.get("last_day_summary"):
                         p0_sum = snap["last_day_summary"]["players"][0]
                         observed_played_slugs.update(
@@ -562,6 +583,8 @@ class UITests(unittest.TestCase):
 
             def custom_draw() -> None:
                 orig_draw()
+                for opp in game.players[1:]:
+                    opp.hand = [make_card("agricola") for _ in range(3)]
                 # Top of trunk for 1st poker: Food; 2nd poker: Exercise
                 # Then 5 cards for read-the-radar: azul, fajitas, waterski, kayak, doritos
                 game.trunk.extend(
@@ -746,16 +769,17 @@ class UITests(unittest.TestCase):
             snap = self._submit(sid, snap["prompt"]["prompt_id"], 0)
 
             # Play Kayak with remaining energy (spend all or 0 if 0)
-            hand = snap["players"][0]["hand"]
-            k_idx = next((c["hand_index"] for c in hand if c["slug"] == "kayak" and c["playable"]), None)
-            if k_idx is not None:
-                snap = self._submit(
-                    sid, snap["prompt"]["prompt_id"], {"action": "play", "hand_index": k_idx}
-                )
-                if snap["prompt"]["kind"] == "choose_energy_to_spend":
+            if snap["prompt"] and snap["prompt"]["kind"] == "play_or_bed":
+                hand = snap["players"][0]["hand"]
+                k_idx = next((c["hand_index"] for c in hand if c["slug"] == "kayak" and c["playable"]), None)
+                if k_idx is not None:
                     snap = self._submit(
-                        sid, snap["prompt"]["prompt_id"], snap["prompt"]["maximum"]
+                        sid, snap["prompt"]["prompt_id"], {"action": "play", "hand_index": k_idx}
                     )
+                    if snap["prompt"]["kind"] == "choose_energy_to_spend":
+                        snap = self._submit(
+                            sid, snap["prompt"]["prompt_id"], snap["prompt"]["maximum"]
+                        )
         finally:
             _http_json(self.base_url, "POST", "/api/abort", {"session_id": sid})
 
@@ -844,6 +868,17 @@ class UITests(unittest.TestCase):
 
             self.assertEqual(snap["day"], 2)
             self.assertIsNotNone(snap["last_day_summary"])
+            tomorrow_cards = snap["players"][0]["tomorrow_cards"]
+            self.assertTrue(
+                any(
+                    c["slug"] == "test-protocol-card"
+                    and c["has_tomorrow_action"]
+                    and "effect" in c
+                    and "printed_cost" in c
+                    and "base_fun" in c
+                    for c in tomorrow_cards
+                )
+            )
             # Advance until choose_extra_suitcase_pick appears on Day 2
             saw_extra_pick = False
             while snap["status"] == "waiting" and snap["day"] == 2 and snap["phase"] == "draw":
@@ -1016,12 +1051,11 @@ class UITests(unittest.TestCase):
                     make_card("euchre-tournament"),   # draws 4, discards 4
                     make_card("cities-and-knights"),  # 3 Food + 2 Board Game => 2 Suitcase picks at EOD
                 ]
-                for opp in game.players[1:]:
-                    while len(opp.hand) < 6:
-                        opp.hand.append(make_card("agricola"))
 
             def custom_draw() -> None:
                 orig_draw()
+                for opp in game.players[1:]:
+                    opp.hand = [make_card("agricola") for _ in range(6)]
                 game.suitcase[0] = make_card("azul")     # marked by Puerto Rico
                 game.suitcase[1] = make_card("charcuterie")  # Food for Address the Food
 
@@ -1095,6 +1129,11 @@ class UITests(unittest.TestCase):
                 c for c in snap["players"][0]["played_today"] if c["slug"] == "leftovers"
             )
             self.assertEqual(lo_played["copied_from"], "Fajitas")
+            self.assertEqual(lo_played["effect"], get_card_meta("leftovers").effect)
+            self.assertIn("printed_cost", lo_played)
+            self.assertIn("base_fun", lo_played)
+            self.assertIn("current_fun", lo_played)
+            self.assertIn("all_tags", lo_played)
 
             # Play Address the Food -> choose_card_target from Suitcase
             hand = snap["players"][0]["hand"]

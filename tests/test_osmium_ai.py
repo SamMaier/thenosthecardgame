@@ -744,7 +744,9 @@ class OsmiumAITests(unittest.TestCase):
             "couch-tube",
             "rouladen",
             "boat-ride",
-            "ski-on-shoulders",
+            "harmonies",
+            "learn-watersport",
+            "ultimate-frisbee",
             "paddleboat",
             "bougie-coffee-machine",
             "7-wonders",
@@ -901,16 +903,16 @@ class OsmiumAITests(unittest.TestCase):
         game.day = 3
         game._is_setup = True
         game.players[1].played_today = [make_card("fit-to-print")]
-        self.assertEqual(_projected_opponent_day_fun(game, 1), 5.0)
+        self.assertEqual(_projected_opponent_day_fun(game, 1), 6.0)
 
         game2 = _osmium_game(seed=114)
         game2.day = 3
         game2._is_setup = True
-        game2.players[0].played_today = [make_card("nos-shirt"), make_card("fit-to-print")]
+        game2.players[0].played_today = [make_card("nos-shirt"), make_card("kneeboard")]
         # 0 + (5 + 2) = 7 <= 7, so Nos Shirt does not return to hand.
         self.assertEqual(_projected_end_hand_size(game2, 0), 0)
 
-        game2.players[0].played_today = [make_card("nos-shirt"), make_card("waterski")]
+        game2.players[0].played_today = [make_card("nos-shirt"), make_card("fit-to-print")]
         # 0 + (6 + 2) = 8 > 7, so Nos Shirt returns to hand.
         self.assertEqual(_projected_end_hand_size(game2, 0), 1)
 
@@ -1236,7 +1238,7 @@ class OsmiumAITests(unittest.TestCase):
             "shirt_le_7_dates_low",
             "dates_ge_2_epic_win_solo_tie",
             "epic_lose_solo_lose",
-            "copied_nos_shirt_with_ski_on_shoulders",
+            "copied_nos_shirt_with_ultimate_frisbee",
             "scout_other_cottages",
         ):
             with self.subTest(case=case_name):
@@ -1293,15 +1295,15 @@ class OsmiumAITests(unittest.TestCase):
                     g.suitcase[1].markers[owner_marker] = True
                     p.played_today = [scout, make_card("movie")]
                 else:
-                    # Copied Nos Shirt (leftovers-like marker) + Ski on Shoulders (fun_value reads start_of_scoring)
-                    g.players[1].fun = 20
+                    # Copied Nos Shirt (leftovers-like marker) + Ultimate Frisbee (empty-hand return)
+                    p.hand = []
                     copied_ns = make_card("leftovers")
                     copied_ns.markers["_copied_definition"] = make_card("nos-shirt").definition
                     copied_ns.markers["_copying_effect"] = True
                     p.played_today = [
                         copied_ns,
                         make_card("waterski"),
-                        make_card("ski-on-shoulders"),
+                        make_card("ultimate-frisbee"),
                     ]
 
                 ai = g.ais[0]
@@ -2167,7 +2169,7 @@ class OsmiumAITests(unittest.TestCase):
                 behavior=_GrantRelaxBehavior(),
             ),
         )
-        # Classic Book & Sing Song cost parity (with Classic Book in hand vs played, and _extra_tags/_all_tags active)
+        # Classic Book own-cost parity and Sing Song flat cost (with _extra_tags/_all_tags active)
         for played_slugs, opp_slugs, use_extra_tags in (
             (("movie", "campfire"), ("campfire",), False),
             (("classic-book", "movie"), ("waterski",), False),
@@ -2205,7 +2207,7 @@ class OsmiumAITests(unittest.TestCase):
             self.assertEqual(fast_playable, ref_playable)
             if use_extra_tags:
                 self.assertEqual(fast_costs[0], 0)
-                self.assertEqual(fast_costs[1], make_card("sing-song").definition.cost - 1)
+                self.assertEqual(fast_costs[1], make_card("sing-song").definition.cost)
 
         # Inline _continuation_potential 1-line fast path matches _continuation_potential bit-for-bit
         g_c = _osmium_game(seed=328)
